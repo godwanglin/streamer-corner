@@ -1,0 +1,11 @@
+{
+  "name": "bloxvacuum-livebridge",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Reads TikTok LIVE comments, gifts and likes for the streamer panel. Started by the Go server.",
+  "type": "module",
+  "main": "index.mjs",
+  "dependencies": {
+    "tiktok-live-connector": "2.5.0"
+  }
+}

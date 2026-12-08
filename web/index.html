@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+    <meta name="theme-color" content="#2b190d" />
+    <title>Blox Vacuum — Panel Gift</title>
+    <script>
+      // overlay pages are browser sources: transparent from the very first frame
+      if (location.pathname.startsWith("/overlay/")) document.documentElement.className = "overlay-mode";
+    </script>
+    <style>html.overlay-mode, html.overlay-mode body { background: transparent !important; }</style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
