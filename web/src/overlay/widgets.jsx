@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Gift, HandCoins, Image, MessageCircle, Rows3, Timer, Trophy, Type } from "lucide-react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Gift, HandCoins, Image, ListOrdered, MessageCircle, Rows3, Timer, Trophy, Type } from "lucide-react";
 import { fmtSeconds } from "../components/Dropdown.jsx";
 import { mediaEmbed, resolveYouTube } from "./media.js";
 import { FittedDonation } from "./DonationCard.jsx";
@@ -19,6 +19,7 @@ export const WIDGETS = {
   win: { label: "Panel WIN", Icon: Trophy, desc: "Angka WIN streamer, ikut berubah dari dalam game.", base: { w: 420, h: 150 }, props: {} },
   jail: { label: "Timer kurungan", Icon: Timer, desc: "Sisa waktu kurungan, ikut hitungan di dalam game.", base: { w: 460, h: 130 }, props: {} },
   donate: { label: "Donasi", Icon: HandCoins, desc: "Notifikasi donasi Saweria dan Sociabuzz. Tampilannya diatur di Gaya donasi.", base: { w: 760, h: 220 }, props: { duration: 6 } },
+  gifts: { label: "Daftar gift", Icon: ListOrdered, desc: "Daftar gift dan efeknya di game, dari halaman Interaksi gift. Bergantian sendiri kalau tidak muat.", base: { w: 620, h: 520 }, props: { title: "Kirim gift, ubah game!", perPage: 5, pageSec: 8, sort: "cheap", showCoins: true } },
   comments: { label: "Suara komentar", Icon: MessageCircle, desc: "Membacakan komentar live TikTok. Suara dan jedanya diatur di panel TTS komentar.", base: { w: 760, h: 140 }, props: { caption: true, captionSec: 6 } },
 };
 
@@ -768,7 +769,67 @@ export function CommentWidget({ item, bus, preview }) {
   );
 }
 
-const RENDER = { alert: AlertWidget, feed: FeedWidget, image: ImageWidget, text: TextWidget, win: WinWidget, jail: JailWidget, donate: DonateWidget, comments: CommentWidget };
+// ------------------------------------------------------------------ gift list
+//
+// The streamer's gift rules (Interaksi gift), as {giftId, gift, action, actionLabel, value, unit}.
+// The overlay page gets them with its layout; the editor loads them itself.
+export const GiftListContext = createContext([]);
+
+const SAMPLE_LIST = SAMPLE_GIFTS.map(({ giftId, gift, action, actionLabel, value, unit }) => ({ giftId, gift, action, actionLabel, value, unit }));
+
+export function GiftListWidget({ item, preview, catalog }) {
+  const { title = "", perPage = 5, pageSec = 8, sort = "cheap", showCoins = true } = item.props;
+  const list = useContext(GiftListContext);
+  const source = list.length ? list : preview ? SAMPLE_LIST : list;
+  const rows = useMemo(() => {
+    const coins = (e) => catalog?.byId.get(e.giftId)?.coins ?? 0;
+    const out = source.map((e) => ({ ...e, coins: coins(e) }));
+    out.sort((a, b) => (sort === "dear" ? b.coins - a.coins : a.coins - b.coins) || a.gift.localeCompare(b.gift));
+    return out;
+  }, [source, catalog, sort]);
+
+  const per = Math.max(1, perPage);
+  const pages = Math.max(1, Math.ceil(rows.length / per));
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    setPage(0);
+    if (pages < 2) return undefined;
+    const t = setInterval(() => setPage((p) => (p + 1) % pages), Math.max(3, pageSec) * 1000);
+    return () => clearInterval(t);
+  }, [pages, pageSec]);
+
+  if (!rows.length) return null;
+  const head = title ? 84 : 0;
+  const s = Math.min(item.w / 620, (item.h - head * Math.min(1, item.w / 620)) / (per * 76 + (pages > 1 ? 28 : 0)));
+  const shown = rows.slice((page % pages) * per, (page % pages) * per + per);
+  return (
+    <div className="ov-glist" style={{ "--s": Math.max(0.2, s), "--hs": Math.min(1, item.w / 620) }}>
+      {title && <div className="ov-glist-title">{title}</div>}
+      <div key={page} className="ov-glist-rows">
+        {shown.map((e) => {
+          const effect = describeEffect({ ...e, amount: 1 });
+          return (
+            <div key={e.giftId} className="ov-glist-row">
+              <GiftIcon className="ov-glist-img" src={giftImage(catalog, e)} />
+              <span className="ov-glist-name">
+                <b>{e.gift}</b>
+                {showCoins && e.coins > 0 && <em>🪙 {dots(e.coins)}</em>}
+              </span>
+              <span className="ov-glist-effect">{effect || e.actionLabel}</span>
+            </div>
+          );
+        })}
+      </div>
+      {pages > 1 && (
+        <div className="ov-glist-dots">
+          {Array.from({ length: pages }, (_, i) => <i key={i} className={i === page % pages ? "on" : ""} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const RENDER = { gifts: GiftListWidget, alert: AlertWidget, feed: FeedWidget, image: ImageWidget, text: TextWidget, win: WinWidget, jail: JailWidget, donate: DonateWidget, comments: CommentWidget };
 
 export function Widget(props) {
   const C = RENDER[props.item.type];

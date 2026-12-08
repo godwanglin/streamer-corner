@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { Clapperboard, Eye, EyeOff, Gift, HandCoins, Lock, LockOpen, Magnet, Plus, X } from "lucide-react";
 import { api } from "../api.js";
 import AssetLibrary from "../overlay/AssetLibrary.jsx";
-import { CANVAS, TypeIcon, WIDGETS, Widget, createBus, makeItem, newItemId, useGiftCatalog } from "../overlay/widgets.jsx";
+import { CANVAS, GiftListContext, TypeIcon, WIDGETS, Widget, createBus, makeItem, newItemId, useGiftCatalog } from "../overlay/widgets.jsx";
 import { useOverlayEvents } from "../overlay/useOverlayEvents.js";
 import { DonationStylesContext } from "../overlay/donationStyle.js";
 import { MediaTestDialog, sendTestDonation, sendTestGift, ttsNote } from "../overlay/testTools.jsx";
@@ -180,6 +180,23 @@ function TypeProps({ item, setProps }) {
           <NumberField label="Durasi media maksimal" suffix="detik" value={p.mediaMax ?? 60} min={1} max={300} onChange={(v) => setProps({ mediaMax: v })} />
         </>
       );
+    case "gifts":
+      return (
+        <>
+          <label>
+            Judul
+            <input maxLength={40} value={p.title ?? ""} placeholder="(tanpa judul)" onChange={(e) => setProps({ title: e.target.value })} />
+          </label>
+          <NumberField label="Gift per halaman" value={p.perPage ?? 5} min={1} max={12} onChange={(v) => setProps({ perPage: v })} />
+          <NumberField label="Ganti halaman tiap" suffix="detik" value={p.pageSec ?? 8} min={3} max={60} onChange={(v) => setProps({ pageSec: v })} />
+          <div className="field">
+            <span className="field-label">Urutan</span>
+            <Segmented value={p.sort || "cheap"} onChange={(v) => setProps({ sort: v })} options={[["cheap", "Termurah dulu"], ["dear", "Termahal dulu"]]} />
+          </div>
+          <Toggle label="Tampilkan harga koin" checked={p.showCoins ?? true} onChange={(v) => setProps({ showCoins: v })} />
+          <Link to="/streamers/settings/interactions" className="ds-link">Atur gift dan efeknya di Interaksi gift →</Link>
+        </>
+      );
     case "comments":
       return (
         <>
@@ -230,8 +247,10 @@ export default function OverlayEditor() {
   }, [id, apply]);
 
   const [donationStyles, setDonationStyles] = useState([]);
+  const [giftList, setGiftList] = useState([]);
   useEffect(() => {
     api("/api/streamer/donation-styles").then((r) => setDonationStyles(r?.items ?? [])).catch(() => {});
+    api("/api/streamer/gift-list").then((r) => setGiftList(r?.items ?? [])).catch(() => {});
   }, []);
 
   // gifts and test gifts also play in the editor preview
@@ -451,7 +470,7 @@ export default function OverlayEditor() {
   if (!overlay) return <div className="loading">Memuat…</div>;
 
   return (
-    <DonationStylesContext.Provider value={donationStyles}>
+    <DonationStylesContext.Provider value={donationStyles}><GiftListContext.Provider value={giftList}>
     <div className="editor">
       <header className="editor-head">
         <Link to="/streamers/overlays" className="back">← Overlay</Link>
@@ -569,6 +588,6 @@ export default function OverlayEditor() {
       )}
       {mediaTest && <MediaTestDialog onSend={testDonate} onClose={() => setMediaTest(false)} />}
     </div>
-    </DonationStylesContext.Provider>
+    </GiftListContext.Provider></DonationStylesContext.Provider>
   );
 }

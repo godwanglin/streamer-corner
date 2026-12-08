@@ -60,7 +60,7 @@ func TestCommentPicking(t *testing.T) {
 	defer st.Close()
 	a := New(config.Config{DataDir: dir, PresenceTTL: time.Minute}, st, bridge.New(st, nil))
 	set := defaultCommentTTS()
-	set.Enabled, set.Gap, set.PerUser = true, 5, 60
+	set.Enabled, set.Gap, set.PerUser = true, 1, 60
 	raw, _ := json.Marshal(set)
 	if err := st.SetCommentTTSSettings(1, raw); err != nil {
 		t.Fatal(err)
@@ -70,35 +70,48 @@ func TestCommentPicking(t *testing.T) {
 		a.comments.take(commentMsg{account: 1, user: "host", line: []byte(
 			`{"uid":"` + uid + `","handle":"` + handle + `","name":"` + handle + `","text":"` + text + `"}`)})
 	}
+	read := func() []string {
+		events, _, _ := a.hub.Poll(1, 0, cursor, 0, nil)
+		var texts []string
+		for _, e := range events {
+			var ev struct {
+				Type string `json:"type"`
+				Data struct {
+					Speak string `json:"speak"`
+				} `json:"data"`
+			}
+			_ = json.Unmarshal(e, &ev)
+			if ev.Type == "comment" {
+				texts = append(texts, ev.Data.Speak)
+			}
+		}
+		return texts
+	}
 
 	say("u1", "ani", "halo semua") // nobody listening yet: dropped
 	a.comments.listening(1)
-	say("u1", "ani", "halo semua")   // read
-	say("u2", "budi", "mantap bang") // within the gap: dropped
-	a.comments.mu.Lock()
-	a.comments.state[1].last = time.Now().Add(-10 * time.Second) // the gap has passed
-	a.comments.mu.Unlock()
+	say("u1", "ani", "halo semua")    // read
+	say("u2", "budi", "mantap bang")  // within the gap: waits for it
+	say("u4", "dodi", "keren abis")   // waits too, after budi
+	say("u2", "budi", "mantap bang")  // same viewer waiting already: replaces, not doubled
 	say("h", "host", "tes dari host") // the streamer: skipped
 	say("u1", "ani", "lagi dong")     // same viewer within a minute: dropped
 	say("u3", "cici", "!join")        // a command: skipped
-	say("u3", "cici", "keren sekali") // read
 
-	events, _, _ := a.hub.Poll(1, 0, cursor, 0, nil)
+	want := []string{"ani bilang halo semua", "budi bilang mantap bang", "dodi bilang keren abis"}
 	var texts []string
-	for _, e := range events {
-		var ev struct {
-			Type string `json:"type"`
-			Data struct {
-				Speak string `json:"speak"`
-			} `json:"data"`
-		}
-		_ = json.Unmarshal(e, &ev)
-		if ev.Type == "comment" {
-			texts = append(texts, ev.Data.Speak)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if texts = read(); len(texts) >= len(want) {
+			break
 		}
 	}
-	want := []string{"ani bilang halo semua", "cici bilang keren sekali"}
-	if len(texts) != len(want) || texts[0] != want[0] || texts[1] != want[1] {
+	if len(texts) != len(want) {
 		t.Fatalf("read %q, want %q", texts, want)
 	}
+	for i := range want {
+		if texts[i] != want[i] {
+			t.Fatalf("read %q, want %q", texts, want)
+		}
+	}
+	a.comments.forget(1)
 }

@@ -39,7 +39,7 @@ var (
 	reToken   = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 	// widget types the overlay page knows how to draw
-	itemTypes = map[string]bool{"alert": true, "feed": true, "image": true, "text": true, "win": true, "jail": true, "donate": true, "comments": true}
+	itemTypes = map[string]bool{"alert": true, "feed": true, "image": true, "text": true, "win": true, "jail": true, "donate": true, "comments": true, "gifts": true}
 
 	// browser-safe raster images only (no SVG: it can carry script)
 	assetTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
@@ -510,7 +510,67 @@ func (a *API) publicOverlay(w http.ResponseWriter, r *http.Request) {
 	if state, ok := a.states.Load(o.AccountID); ok {
 		out["state"] = state // the last numbers the game reported, so a page shows them at once
 	}
+	if overlayHasType(o.Items, "gifts") {
+		out["giftList"] = a.giftList(o.AccountID)
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// giftEntry is one row of the "Daftar gift" widget: a gift and what it does in game.
+type giftEntry struct {
+	GiftID      int64  `json:"giftId"`
+	Gift        string `json:"gift"`
+	Action      string `json:"action"`
+	ActionLabel string `json:"actionLabel"`
+	Value       int    `json:"value,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+}
+
+// giftList is the account's gift rules as the overlay shows them, with the game default
+// filled in where the streamer left the amount at 0.
+func (a *API) giftList(accountID int64) []giftEntry {
+	rules, err := a.store.Interactions(accountID)
+	if err != nil {
+		log.Printf("gift list: %v", err)
+		return []giftEntry{}
+	}
+	out := make([]giftEntry, 0, len(rules))
+	for _, r := range rules {
+		act, ok := findAction(r.Action)
+		if !ok {
+			continue
+		}
+		e := giftEntry{GiftID: r.GiftID, Gift: r.GiftName, Action: act.ID, ActionLabel: act.Label}
+		if act.Param != nil {
+			e.Value, e.Unit = r.Value, act.Param.Unit
+			if e.Value == 0 {
+				e.Value = act.Param.Default
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func (a *API) streamerGiftList(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": a.giftList(acc.ID)})
+}
+
+// overlayHasType reports whether a layout holds a visible widget of the given type.
+func overlayHasType(items json.RawMessage, typ string) bool {
+	var list []struct {
+		Type   string `json:"type"`
+		Hidden bool   `json:"hidden"`
+	}
+	if json.Unmarshal(items, &list) != nil {
+		return false
+	}
+	for _, it := range list {
+		if it.Type == typ && !it.Hidden {
+			return true
+		}
+	}
+	return false
 }
 
 // overlayPoll hands one overlay page the events after ?after=N, waiting up to

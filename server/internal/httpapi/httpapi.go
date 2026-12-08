@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bloxvacuum-streamerpanel/internal/auth"
@@ -32,7 +33,9 @@ type API struct {
 	ably     *sociabuzzAbly // Sociabuzz media shares, listened to per account
 	live     *liveHub       // TikTok LIVE comments, gifts and likes for the panel
 	comments *commentReader // picks comments to read aloud on the overlays
-	mux      *http.ServeMux
+	// ElevenLabs refused the key until this time (unix nanos); comments use the free voice meanwhile
+	elevenDownUntil atomic.Int64
+	mux             *http.ServeMux
 
 	loginLimit    *auth.Limiter // per IP and per username
 	registerLimit *auth.Limiter // per IP
@@ -96,6 +99,7 @@ func (a *API) routes() {
 
 	a.mux.HandleFunc("GET /api/streamer/overlays", a.requireAccount(a.listOverlays))
 	a.mux.HandleFunc("POST /api/streamer/overlays", a.requireAccount(a.createOverlay))
+	a.mux.HandleFunc("GET /api/streamer/gift-list", a.requireAccount(a.streamerGiftList))
 	a.mux.HandleFunc("GET /api/streamer/overlays/{id}", a.requireAccount(a.getOverlay))
 	a.mux.HandleFunc("PUT /api/streamer/overlays/{id}", a.requireAccount(a.saveOverlay))
 	a.mux.HandleFunc("DELETE /api/streamer/overlays/{id}", a.requireAccount(a.deleteOverlay))

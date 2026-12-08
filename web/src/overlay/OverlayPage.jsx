@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { CANVAS, Widget, createBus, useGiftCatalog } from "./widgets.jsx";
+import { CANVAS, GiftListContext, Widget, createBus, useGiftCatalog } from "./widgets.jsx";
 import { useOverlayEvents } from "./useOverlayEvents.js";
 import { DonationStylesContext } from "./donationStyle.js";
 
@@ -77,7 +77,9 @@ export default function OverlayPage() {
   if (!overlay || gone) return null;
   return (
     <DonationStylesContext.Provider value={overlay.donationStyles || NO_STYLES}>
-      <Stage overlay={overlay} only={only} view={view} bus={bus} catalog={catalog} bg={preview ? bg : ""} />
+      <GiftListContext.Provider value={overlay.giftList || NO_STYLES}>
+        <Stage overlay={overlay} only={only} view={view} bus={bus} catalog={catalog} bg={preview ? bg : ""} />
+      </GiftListContext.Provider>
       {preview && (
         <Suspense fallback={null}>
           <PreviewTools overlay={overlay} bg={bg} setBg={setBg} />

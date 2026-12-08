@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"bloxvacuum-streamerpanel/internal/auth"
+	"bloxvacuum-streamerpanel/internal/overlay"
 	"bloxvacuum-streamerpanel/internal/store"
 )
 
@@ -488,6 +489,7 @@ func (a *API) saveInteractions(w http.ResponseWriter, r *http.Request, acc store
 		writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
 		return
 	}
+	a.hub.Publish(acc.ID, overlay.Event{Type: "layout"}) // open overlays reload their gift list
 	writeJSON(w, http.StatusOK, map[string]any{"items": clean})
 }
 

@@ -19,14 +19,18 @@ import (
 )
 
 // Comments from the TikTok LIVE read aloud on the overlay's "Suara komentar" widget.
-// Every comment is a candidate, but at most one is read per Gap seconds and each viewer at
-// most once per PerUser seconds; the rest are dropped, so a busy chat never builds a backlog.
+// Every comment is a candidate, at most one is read per Gap seconds and each viewer at most
+// once per PerUser seconds. A comment that comes in during the gap waits for it (the newest
+// few, briefly), so a quiet chat still gets read; a busy one never builds a backlog.
 // The voice is either the browser's own speech (free, made on the overlay page) or the
 // account's ElevenLabs voice from the donation TTS (capped per hour, then the free voice).
 
 const (
 	commentListenFor = 70 * time.Second // an overlay with the widget counts as open this long after its last poll
 	commentCacheFor  = 10 * time.Second // settings are re-read at most this often per account
+	commentWaitMax   = 3                // comments held back for the end of the gap
+	commentStale     = 25 * time.Second // a held comment older than this is no longer read
+	elevenPauseFor   = 10 * time.Minute // ElevenLabs refused the account (payment, key): use the free voice meanwhile
 )
 
 type commentTTSSettings struct {
@@ -181,6 +185,13 @@ type commentState struct {
 	viewers  map[string]time.Time // viewer -> last read
 	hour     time.Time            // start of the current ElevenLabs hour window
 	inHour   int
+	waiting  []heldComment // came in during the gap, newest last
+	timer    *time.Timer   // reads the next waiting comment when the gap is over
+}
+
+type heldComment struct {
+	uid, name, text string
+	at              time.Time
 }
 
 type commentReader struct {
@@ -220,6 +231,9 @@ func (cr *commentReader) hasListener(accountID int64) bool {
 
 func (cr *commentReader) forget(accountID int64) {
 	cr.mu.Lock()
+	if st := cr.state[accountID]; st != nil && st.timer != nil {
+		st.timer.Stop()
+	}
 	delete(cr.state, accountID)
 	cr.mu.Unlock()
 }
@@ -258,37 +272,103 @@ func (cr *commentReader) take(m commentMsg) {
 	case !set.Enabled:
 	case set.SkipCmd && (strings.HasPrefix(text, "!") || strings.HasPrefix(text, "/")):
 	case set.SkipHost && c.Handle != "" && strings.EqualFold(c.Handle, m.user):
+	case cr.tooSoon(st, c.UID, now):
 	case now.Sub(st.last) < time.Duration(set.Gap)*time.Second:
-	case c.UID != "" && set.PerUser > 0 && now.Sub(st.viewers[c.UID]) < time.Duration(set.PerUser)*time.Second:
-	default:
-		spoken := commentText(set, st.filter, c.Name, text)
-		if spoken == "" {
+		// wait for the gap instead of dropping it: one per viewer, the newest few
+		if commentText(set, st.filter, c.Name, text) == "" {
 			break
 		}
-		st.last = now
-		if c.UID != "" {
-			if len(st.viewers) > 2000 {
-				st.viewers = map[string]time.Time{}
-			}
-			st.viewers[c.UID] = now
-		}
-		engine := set.Engine
-		if engine == "elevenlabs" {
-			if now.Sub(st.hour) > time.Hour {
-				st.hour, st.inHour = now, 0
-			}
-			if st.inHour >= set.HourCap || !cr.api.voiceUsable(st.filter) {
-				engine = "browser" // over the hour's budget, or no ElevenLabs voice picked
-			} else {
-				st.inHour++
+		held := heldComment{uid: c.UID, name: c.Name, text: text, at: now}
+		replaced := false
+		for i, h := range st.waiting {
+			if c.UID != "" && h.uid == c.UID {
+				st.waiting[i], replaced = held, true // keeps its place, says the newer thing
+				break
 			}
 		}
-		filter := st.filter
-		cr.mu.Unlock()
-		cr.api.publishComment(m.account, 0, set, filter, engine, c.Name, text, spoken)
-		return
+		if !replaced {
+			st.waiting = append(st.waiting, held)
+		}
+		if len(st.waiting) > commentWaitMax {
+			st.waiting = st.waiting[len(st.waiting)-commentWaitMax:]
+		}
+		if st.timer == nil {
+			account := m.account
+			st.timer = time.AfterFunc(st.last.Add(time.Duration(set.Gap)*time.Second).Sub(now), func() { cr.readWaiting(account) })
+		}
+	default:
+		if pub := cr.readLocked(m.account, st, c.UID, c.Name, text, now); pub != nil {
+			cr.mu.Unlock()
+			pub()
+			return
+		}
 	}
 	cr.mu.Unlock()
+}
+
+// tooSoon: this viewer was read less than PerUser seconds ago.
+func (cr *commentReader) tooSoon(st *commentState, uid string, now time.Time) bool {
+	return uid != "" && st.set.PerUser > 0 && now.Sub(st.viewers[uid]) < time.Duration(st.set.PerUser)*time.Second
+}
+
+// readWaiting reads the oldest held comment that is still fresh, once the gap is over.
+func (cr *commentReader) readWaiting(account int64) {
+	cr.mu.Lock()
+	st := cr.state[account]
+	if st == nil {
+		cr.mu.Unlock()
+		return
+	}
+	st.timer = nil
+	now := time.Now()
+	var pub func()
+	for len(st.waiting) > 0 && pub == nil {
+		h := st.waiting[0]
+		st.waiting = st.waiting[1:]
+		if now.Sub(h.at) > commentStale || !st.set.Enabled || cr.tooSoon(st, h.uid, now) {
+			continue
+		}
+		pub = cr.readLocked(account, st, h.uid, h.name, h.text, now)
+	}
+	if len(st.waiting) > 0 {
+		st.timer = time.AfterFunc(time.Duration(st.set.Gap)*time.Second, func() { cr.readWaiting(account) })
+	} else {
+		st.waiting = nil
+	}
+	cr.mu.Unlock()
+	if pub != nil && cr.hasListener(account) {
+		pub()
+	}
+}
+
+// readLocked marks one comment as read and returns the call that sends it to the overlays
+// (nil when nothing is left to read once emoji and filtered words are gone). cr.mu is held.
+func (cr *commentReader) readLocked(account int64, st *commentState, uid, name, text string, now time.Time) func() {
+	set := st.set
+	spoken := commentText(set, st.filter, name, text)
+	if spoken == "" {
+		return nil
+	}
+	st.last = now
+	if uid != "" {
+		if len(st.viewers) > 2000 {
+			st.viewers = map[string]time.Time{}
+		}
+		st.viewers[uid] = now
+	}
+	engine := set.Engine
+	if engine == "elevenlabs" {
+		if now.Sub(st.hour) > time.Hour {
+			st.hour, st.inHour = now, 0
+		}
+		if st.inHour >= set.HourCap || !cr.api.voiceUsable(st.filter) || cr.api.elevenPaused() {
+			engine = "browser" // over the hour's budget, no ElevenLabs voice picked, or ElevenLabs refusing
+		} else {
+			st.inHour++
+		}
+	}
+	filter := st.filter
+	return func() { cr.api.publishComment(account, 0, set, filter, engine, name, text, spoken) }
 }
 
 // publishComment sends one comment to the overlays, with an MP3 when it is read by ElevenLabs
@@ -312,6 +392,7 @@ func (a *API) publishComment(accountID, overlayID int64, set commentTTSSettings,
 			cancel()
 			if err != nil {
 				log.Printf("tts komentar: %v", err)
+				a.noteElevenErr(err)
 			} else {
 				data["engine"], data["tts"] = "elevenlabs", "/api/tts/"+id
 			}
@@ -423,4 +504,17 @@ func (a *API) commentTTSTest(w http.ResponseWriter, r *http.Request, acc store.A
 	}
 	a.publishComment(acc.ID, in.Overlay, in.Settings, filter, engine, name, msg, spoken)
 	writeJSON(w, http.StatusOK, map[string]any{"text": spoken, "engine": engine, "listening": a.comments != nil && a.comments.hasListener(acc.ID)})
+}
+
+// elevenPaused: ElevenLabs recently refused the key (unpaid invoice, bad key), so comments use
+// the free voice straight away instead of waiting on a request that will fail again.
+func (a *API) elevenPaused() bool {
+	return time.Now().UnixNano() < a.elevenDownUntil.Load()
+}
+
+func (a *API) noteElevenErr(err error) {
+	var e *elevenErr
+	if errors.As(err, &e) && (e.status == http.StatusUnauthorized || e.status == http.StatusPaymentRequired) {
+		a.elevenDownUntil.Store(time.Now().Add(elevenPauseFor).UnixNano())
+	}
 }

@@ -108,7 +108,7 @@ export default function CommentTtsPanel() {
             <input type="checkbox" checked={set.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
             <span>
               <b>Bacakan komentar live</b>
-              <em>Semua komentar ikut antre, tapi yang dibacakan paling banyak satu per jeda supaya chat ramai tidak menumpuk. Butuh widget “Suara komentar” di overlay.</em>
+              <em>Dibacakan paling banyak satu komentar per jeda. Komentar yang masuk saat jeda ditunggu (3 terbaru, maksimal 25 detik), jadi chat sepi tetap terbaca dan chat ramai tidak menumpuk. Butuh widget “Suara komentar” di overlay.</em>
             </span>
           </label>
 
