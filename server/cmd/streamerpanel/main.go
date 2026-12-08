@@ -42,7 +42,7 @@ func main() {
 
 	go housekeeping(cfg, st)
 
-	addr := ":" + cfg.Port
+	addr := cfg.Host + ":" + cfg.Port
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,

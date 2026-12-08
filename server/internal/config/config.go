@@ -15,6 +15,7 @@ type Config struct {
 	UniverseID         string
 	BridgeKey          string
 	TikTokClientSecret string
+	Host               string // listen address; 127.0.0.1 behind a reverse proxy, empty = all interfaces
 	Port               string
 	AllowedOrigin      string
 	DataDir            string
@@ -49,6 +50,7 @@ func Load() Config {
 		UniverseID:         os.Getenv("ROBLOX_UNIVERSE_ID"),
 		BridgeKey:          os.Getenv("BRIDGE_KEY"),
 		TikTokClientSecret: os.Getenv("TIKTOK_CLIENT_SECRET"),
+		Host:               os.Getenv("HOST"),
 		Port:               getenv("PORT", "8080"),
 		AllowedOrigin:      os.Getenv("ALLOWED_ORIGIN"),
 		DataDir:            getenv("DATA_DIR", "data"),
