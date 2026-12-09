@@ -57,10 +57,12 @@ type musicSettings struct {
 	Spotify     bool `json:"spotify"` // accept Spotify track links
 	Links       bool `json:"links"`   // accept YouTube links
 	Duck        bool `json:"duck"`    // quieter while a donation or comment is read out
+	Autoplay    bool `json:"autoplay"` // nothing requested: go on with songs like the last one
+	AutoCut     bool `json:"autoCut"`  // a request stops a recommended song at once
 }
 
 func defaultMusic() musicSettings {
-	return musicSettings{MaxDuration: 420, QueueMax: 15, PerUser: 2, Cooldown: 30, Volume: 60, Spotify: true, Links: true, Duck: true}
+	return musicSettings{MaxDuration: 420, QueueMax: 15, PerUser: 2, Cooldown: 30, Volume: 60, Spotify: true, Links: true, Duck: true, Autoplay: true, AutoCut: true}
 }
 
 func (s *musicSettings) clean() {
@@ -69,6 +71,8 @@ func (s *musicSettings) clean() {
 	s.PerUser = clamp(s.PerUser, 1, 10)
 	s.Cooldown = clamp(s.Cooldown, 0, 3600)
 	s.Volume = clamp(s.Volume, 0, 100)
+	// YouTube and Spotify links are always accepted (the panel no longer offers to turn them off)
+	s.Links, s.Spotify = true, true
 }
 
 func (a *API) loadMusic(accountID int64) musicSettings {
@@ -124,6 +128,7 @@ type song struct {
 	// look like the track the viewer linked; the sound still comes from the YouTube video
 	Cover string `json:"cover,omitempty"`
 	Tint  string `json:"tint,omitempty"`
+	Auto  bool   `json:"auto,omitempty"` // picked by autoplay, not requested
 	uid   string
 }
 
@@ -599,6 +604,11 @@ type musicPlayer struct {
 	timer     *time.Timer
 	lastReq   map[string]time.Time // viewer -> last accepted request
 	pending   map[string]bool      // viewer -> lookup running
+	auto      []song               // autoplay: recommendations ready to play (see musicauto.go)
+	recent    []string             // video ids played lately, so autoplay does not repeat them
+	autoBusy  bool                 // recommendations are being fetched
+	autoWant  bool                 // start one as soon as they arrive
+	panelAt   time.Time            // last poll of a panel's mini player (autoplay only plays to it)
 }
 
 type musicBox struct {
@@ -661,12 +671,24 @@ type musicState struct {
 	Volume  int    `json:"volume"`
 	Duck    bool   `json:"duck"`
 	Ducked  bool   `json:"ducked"` // quieter right now (only when Duck is on)
+	// autoplay: on, and the song it plays next when nobody requests one
+	Autoplay bool  `json:"autoplay"`
+	AutoNext *song `json:"autoNext,omitempty"`
 }
 
 // snapshot is the player as overlays and the panel see it. mb.mu is held.
 func (p *musicPlayer) snapshot(withHistory bool) musicState {
 	st := musicState{Enabled: p.set.Enabled, Current: p.current, Paused: !p.pausedAt.IsZero(), Queue: append([]song{}, p.queue...),
-		Volume: p.set.Volume, Duck: p.set.Duck, Ducked: p.set.Duck && p.ducked}
+		Volume: p.set.Volume, Duck: p.set.Duck, Ducked: p.set.Duck && p.ducked, Autoplay: p.set.Autoplay}
+	if p.set.Autoplay && len(p.queue) == 0 {
+		for i := range p.auto {
+			if !p.played(p.auto[i].VideoID) {
+				next := p.auto[i]
+				st.AutoNext = &next
+				break
+			}
+		}
+	}
 	if p.current != nil {
 		st.Elapsed = p.elapsed(time.Now()).Milliseconds()
 	}
@@ -717,6 +739,9 @@ func (mb *musicBox) advance(accountID int64, p *musicPlayer) {
 			p.pausedAt = p.startedAt
 		}
 		mb.schedule(accountID, p)
+		mb.started(accountID, p)
+	} else {
+		mb.autoNext(accountID, p, true) // nothing requested: a song like the last one
 	}
 	mb.publish(accountID, p)
 }
@@ -745,7 +770,8 @@ func (mb *musicBox) schedule(accountID int64, p *musicPlayer) {
 func (mb *musicBox) add(accountID int64, p *musicPlayer, s song) {
 	s.ID = randomHex(6)
 	p.queue = append(p.queue, s)
-	if p.current == nil {
+	// nothing plays, or only a recommendation that a request may cut short: the request now
+	if p.current == nil || (p.current.Auto && p.set.AutoCut && len(p.queue) == 1) {
 		mb.advance(accountID, p)
 		return
 	}
@@ -943,6 +969,14 @@ func (mb *musicBox) hold(accountID int64, on bool) {
 	mb.publish(accountID, p)
 }
 
+// isDucked: the overlay is reading a donation out right now (whether or not the music ducks).
+func (mb *musicBox) isDucked(accountID int64) bool {
+	mb.mu.Lock()
+	defer mb.mu.Unlock()
+	p := mb.players[accountID]
+	return p != nil && p.ducked
+}
+
 // duck: the overlay is reading a donation out (on) or done (off). The panel's player follows.
 func (mb *musicBox) duck(accountID int64, on bool) {
 	mb.mu.Lock()
@@ -993,8 +1027,8 @@ func (mb *musicBox) control(accountID int64, action, id string) error {
 			p.startedAt = p.startedAt.Add(time.Since(p.pausedAt))
 			p.pausedAt = time.Time{}
 			mb.schedule(accountID, p)
-		} else if p.current == nil && len(p.queue) > 0 {
-			mb.advance(accountID, p)
+		} else if p.current == nil {
+			mb.advance(accountID, p) // the next request, or autoplay when none waits
 			return nil
 		}
 	case "remove", "top":
@@ -1092,6 +1126,7 @@ func (a *API) musicGet(w http.ResponseWriter, r *http.Request, acc store.Account
 	// ?player=1: the panel is open with its mini player, which plays the songs; the chat is read.
 	if r.URL.Query().Get("player") == "1" {
 		a.keepMusicLive(acc.ID)
+		a.music.panelOpen(acc.ID)
 	}
 	writeJSON(w, http.StatusOK, a.musicOut(acc.ID))
 }

@@ -13,6 +13,8 @@ import { useOverlayEvents } from "../overlay/useOverlayEvents.js";
 import { DonationStylesContext } from "../overlay/donationStyle.js";
 import { MediaTestDialog, sendTestDonation, sendTestGift, ttsNote } from "../overlay/testTools.jsx";
 import { DonationStyles, copyText, overlayUrl } from "./Overlays.jsx";
+import { Button } from "../components/Button.jsx";
+import { toast } from "../components/Toast.jsx";
 
 const Interactions = lazy(() => import("./Interactions.jsx"));
 
@@ -20,7 +22,7 @@ const Interactions = lazy(() => import("./Interactions.jsx"));
 // in a floating window, so the editor is never left for them.
 const SIDE_PANELS = {
   musik: { title: "Request lagu", icon: Music2, width: 680, render: () => <MusicPanel /> },
-  tts: { title: "TTS komentar", icon: MessageCircle, width: 640, render: () => <CommentTtsPanel /> },
+  tts: { title: "Bacakan komentar", icon: MessageCircle, width: 640, render: () => <CommentTtsPanel /> },
   donasi: { title: "Gaya donasi", icon: HandCoins, width: 760, render: () => <DonationStyles /> },
   gift: { title: "Interaksi gift", icon: Gift, width: 820, render: () => <Interactions /> },
 };
@@ -30,7 +32,7 @@ const TYPE_PANEL = { music: "musik", comments: "tts", donate: "donasi", gifts: "
 
 function PanelLink({ to, children }) {
   const open = useContext(OpenPanel);
-  return <button type="button" className="ds-link linklike" onClick={() => open(to)}>{children} <ArrowRight size={15} aria-hidden /></button>;
+  return <Button variant="link" className="ds-link" onClick={() => open(to)}>{children} <ArrowRight size={15} aria-hidden /></Button>;
 }
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -67,7 +69,7 @@ function SaveStatus({ state, dirty, onRetry }) {
     return (
       <span className="autosave err" title={state.error}>
         <CloudAlert size={16} aria-hidden /> Gagal menyimpan
-        <button type="button" className="small" onClick={onRetry}>Coba lagi</button>
+        <Button size="sm" onClick={onRetry}>Coba lagi</Button>
       </span>
     );
   }
@@ -202,7 +204,7 @@ function TypeProps({ item, setProps }) {
         <>
           <div className="field">
             <span className="field-label">Gambar</span>
-            <button type="button" className="small" onClick={() => setPicking(!picking)}>{picking ? "Tutup" : p.assetId ? "Ganti gambar" : "Pilih gambar"}</button>
+            <Button size="sm" onClick={() => setPicking(!picking)}>{picking ? "Tutup" : p.assetId ? "Ganti gambar" : "Pilih gambar"}</Button>
           </div>
           {picking && (
             <div className="picker">
@@ -284,7 +286,7 @@ function TypeProps({ item, setProps }) {
         <>
           <Toggle label="Tampilkan komentar yang dibacakan sebagai teks" checked={p.caption ?? true} onChange={(v) => setProps({ caption: v })} />
           {(p.caption ?? true) && <NumberField label="Teks tampil" suffix="detik" value={p.captionSec ?? 6} min={2} max={20} onChange={(v) => setProps({ captionSec: v })} />}
-          <PanelLink to="tts">Atur suara TTS komentar</PanelLink>
+          <PanelLink to="tts">Atur cara komentar dibacakan</PanelLink>
         </>
       );
     default:
@@ -678,15 +680,14 @@ export default function OverlayEditor() {
     try {
       const r = await api(`/api/streamer/overlays/${id}/token`, { method: "POST" });
       setOverlay((o) => ({ ...o, token: r.token }));
-      setMsg({ text: "Link baru dibuat.", ok: true });
+      toast("Link baru dibuat. Link lama tidak berlaku lagi.");
     } catch (e) {
       setMsg({ text: e.message, ok: false });
     }
   };
 
   const copy = async (itemId) => {
-    await copyText(overlayUrl(overlay.token, itemId));
-    setMsg({ text: "Link disalin.", ok: true });
+    if (await copyText(overlayUrl(overlay.token, itemId))) toast(itemId ? "Link item disalin." : "Link overlay disalin.");
   };
 
   // ---------------------------------------------------------------- right-click menu
@@ -749,9 +750,9 @@ export default function OverlayEditor() {
         <Segmented value={aspect} onChange={changeAspect} options={[["16:9", "16:9"], ["9:16", "9:16"]]} />
         <div className="grow" />
         <div className="test-group">
-          <button className="ghost small" onClick={test} title="Kirim gift contoh ke overlay ini (tidak ke game)"><Gift size={16} /> Tes gift</button>
-          <button className="ghost small" onClick={() => testDonate()} title="Kirim donasi contoh (tanpa video) ke overlay ini"><HandCoins size={16} /> Tes donasi</button>
-          <button className="ghost small" onClick={() => setMediaTest(true)} title="Kirim donasi contoh dengan video ke overlay ini"><Clapperboard size={16} /> Tes media share</button>
+          <Button variant="secondary" size="sm" onClick={test} title="Kirim gift contoh ke overlay ini (tidak ke game)"><Gift size={16} /> Tes gift</Button>
+          <Button variant="secondary" size="sm" onClick={() => testDonate()} title="Kirim donasi contoh (tanpa video) ke overlay ini"><HandCoins size={16} /> Tes donasi</Button>
+          <Button variant="secondary" size="sm" onClick={() => setMediaTest(true)} title="Kirim donasi contoh dengan video ke overlay ini"><Clapperboard size={16} /> Tes media share</Button>
         </div>
         <SaveStatus state={autosave} dirty={dirty} onRetry={save} />
       </header>
@@ -759,9 +760,9 @@ export default function OverlayEditor() {
       <div className="url-bar">
         <span className="field-label">Link overlay</span>
         <code className="mono">{overlayUrl(overlay.token)}</code>
-        <button className="small" onClick={() => copy()}>Salin</button>
-        <button className="small ghost" onClick={openPreview} title="Buka overlay di tab baru, lengkap dengan tombol tes">Preview di browser</button>
-        <button className="small ghost" onClick={rotate}>Buat link baru</button>
+        <Button size="sm" onClick={() => copy()}>Salin</Button>
+        <Button variant="secondary" size="sm" onClick={openPreview} title="Buka overlay di tab baru, lengkap dengan tombol tes">Preview di browser</Button>
+        <Button variant="secondary" size="sm" onClick={rotate}>Buat link baru</Button>
         <span className="dim">Ukuran sumber {canvas.w}×{canvas.h}</span>
       </div>
       </div>
@@ -836,18 +837,18 @@ export default function OverlayEditor() {
                 <NumberField label="Tinggi" value={sel.h} min={20} max={canvas.h} onChange={(v) => update(sel.id, { h: v })} />
               </div>
               <div className="row">
-                <button type="button" className="small ghost" onClick={() => update(sel.id, { x: Math.round((canvas.w - sel.w) / 2) })}><MoveHorizontal size={15} aria-hidden /> Tengah</button>
-                <button type="button" className="small ghost" onClick={() => update(sel.id, { y: Math.round((canvas.h - sel.h) / 2) })}><MoveVertical size={15} aria-hidden /> Tengah</button>
+                <Button variant="secondary" size="sm" onClick={() => update(sel.id, { x: Math.round((canvas.w - sel.w) / 2) })}><MoveHorizontal size={15} aria-hidden /> Tengah</Button>
+                <Button variant="secondary" size="sm" onClick={() => update(sel.id, { y: Math.round((canvas.h - sel.h) / 2) })}><MoveVertical size={15} aria-hidden /> Tengah</Button>
               </div>
               <TypeProps key={sel.id} item={sel} setProps={setProps} />
               <div className="side-title">Link item ini saja</div>
               <p className="hint">Untuk dipasang terpisah di TikTok LIVE Studio / OBS. Atur ukuran sumbernya {sel.w}×{sel.h}.</p>
-              <button type="button" className="small" onClick={() => copy(sel.id)}>Salin link item</button>
+              <Button size="sm" onClick={() => copy(sel.id)}>Salin link item</Button>
               <div className="row layer-actions">
-                <button type="button" className="small ghost" onClick={() => move(sel.id, 1)} title="Ke depan"><ArrowUp size={15} aria-hidden /> Depan</button>
-                <button type="button" className="small ghost" onClick={() => move(sel.id, -1)} title="Ke belakang"><ArrowDown size={15} aria-hidden /> Belakang</button>
-                <button type="button" className="small ghost" onClick={() => duplicate(sel)}>Duplikat</button>
-                <button type="button" className="small danger" onClick={() => remove(sel.id)}>Hapus</button>
+                <Button variant="secondary" size="sm" onClick={() => move(sel.id, 1)} title="Ke depan"><ArrowUp size={15} aria-hidden /> Depan</Button>
+                <Button variant="secondary" size="sm" onClick={() => move(sel.id, -1)} title="Ke belakang"><ArrowDown size={15} aria-hidden /> Belakang</Button>
+                <Button variant="secondary" size="sm" onClick={() => duplicate(sel)}>Duplikat</Button>
+                <Button variant="danger" size="sm" onClick={() => remove(sel.id)}>Hapus</Button>
               </div>
             </>
           )}

@@ -105,6 +105,7 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/streamer/tts/comments", a.requireAccount(a.commentTTSGet))
 	a.mux.HandleFunc("PUT /api/streamer/tts/comments", a.requireAccount(a.commentTTSSave))
 	a.mux.HandleFunc("POST /api/streamer/tts/comments/test", a.requireAccount(a.commentTTSTest))
+	a.mux.HandleFunc("GET /api/streamer/tts/comments/poll", a.requireAccount(a.commentTTSPoll))
 	a.mux.HandleFunc("GET /api/streamer/music", a.requireAccount(a.musicGet))
 	a.mux.HandleFunc("PUT /api/streamer/music", a.requireAccount(a.musicSave))
 	a.mux.HandleFunc("POST /api/streamer/music/control", a.requireAccount(a.musicControl))

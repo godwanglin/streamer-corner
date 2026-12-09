@@ -70,6 +70,7 @@ type ttsSettings struct {
 	DefaultFilter bool     `json:"defaultFilter"`
 	AllowTags     bool     `json:"allowTags"` // donors may use safe [expression] tags
 	BadWords      []string `json:"badWords"`
+	Lang          string   `json:"lang,omitempty"` // ElevenLabs language to force ("" = from the text)
 }
 
 func defaultTTS() ttsSettings {
@@ -80,6 +81,9 @@ func defaultTTS() ttsSettings {
 }
 
 func (s *ttsSettings) clean() error {
+	if !reSpeechLang.MatchString(s.Lang) {
+		s.Lang = ""
+	}
 	s.VoiceID = strings.TrimSpace(s.VoiceID)
 	if s.VoiceID != "" && !reVoiceID.MatchString(s.VoiceID) {
 		return errors.New("suara tidak valid")

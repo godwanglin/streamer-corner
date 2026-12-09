@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,11 +27,13 @@ import (
 // account's ElevenLabs voice from the donation TTS (capped per hour, then the free voice).
 
 const (
-	commentListenFor = 70 * time.Second // an overlay with the widget counts as open this long after its last poll
-	commentCacheFor  = 10 * time.Second // settings are re-read at most this often per account
-	commentWaitMax   = 3                // comments held back for the end of the gap
-	commentStale     = 25 * time.Second // a held comment older than this is no longer read
-	elevenPauseFor   = 10 * time.Minute // ElevenLabs refused the account (payment, key): use the free voice meanwhile
+	commentListenFor = 70 * time.Second       // an overlay with the widget counts as open this long after its last poll
+	commentCacheFor  = 10 * time.Second       // settings are re-read at most this often per account
+	commentWaitMax   = 3                      // comments held back for the end of the gap
+	commentBatchWait = 500 * time.Millisecond // ElevenLabs: wait this long for more comments to read together
+	commentBatchMax  = 5                      // ... or until this many came in
+	commentStale     = 25 * time.Second       // a held comment older than this is no longer read
+	elevenPauseFor   = 10 * time.Minute       // ElevenLabs refused the account (payment, key): use the free voice meanwhile
 )
 
 type commentTTSSettings struct {
@@ -46,12 +49,36 @@ type commentTTSSettings struct {
 	HourCap  int    `json:"hourCap"`  // ElevenLabs readings per hour before falling back to the free voice
 	SkipCmd  bool   `json:"skipCmd"`  // skip comments starting with ! or /
 	SkipHost bool   `json:"skipHost"` // skip the streamer's own comments
+	PlayOn   string `json:"playOn"`   // always "panel": a panel tab reads them (overlays only show the text)
+	Lang     string `json:"lang"`     // browser voice language, e.g. "id-ID"
+	Voice    string `json:"voice"`    // browser voice name ("" = the best one for Lang)
+	// ElevenLabs: the language it must read in ("su", "jv", ...); "" = guessed from each comment
+	ElevenLang string `json:"elevenLang"`
+	// ElevenLabs voice for comments; empty = the one picked for the donation TTS
+	VoiceID       string `json:"voiceId"`
+	VoiceName     string `json:"voiceName"`
+	VoiceCover    string `json:"voiceCover"`
+	VoiceOwner    string `json:"voiceOwner"`
+	VoiceProvider string `json:"voiceProvider"`
+}
+
+// commentVoice: the donation TTS settings (word filter, model) with the comments' own voice, if
+// one was picked.
+func commentVoice(set commentTTSSettings, donation ttsSettings) ttsSettings {
+	donation.Lang = set.ElevenLang
+	if set.VoiceID == "" {
+		return donation
+	}
+	donation.VoiceID, donation.VoiceName, donation.VoiceCover = set.VoiceID, set.VoiceName, set.VoiceCover
+	donation.VoiceOwner, donation.VoiceProvider = set.VoiceOwner, set.VoiceProvider
+	return donation
 }
 
 func defaultCommentTTS() commentTTSSettings {
 	return commentTTSSettings{
-		Engine: "browser", Template: "{nama} bilang {pesan}", Gap: 8, PerUser: 60, MaxChars: 100, MinChars: 3,
+		Engine: "browser", Template: "{nama} bilang {pesan}", Gap: 0, PerUser: 0, MaxChars: 100, MinChars: 3,
 		Volume: 80, Speed: 100, HourCap: 150, SkipCmd: true, SkipHost: true,
+		PlayOn: "panel", Lang: "id-ID",
 	}
 }
 
@@ -73,8 +100,41 @@ func (s *commentTTSSettings) clean() error {
 	s.Volume = clamp(s.Volume, 0, 100)
 	s.Speed = clamp(s.Speed, 50, 150)
 	s.HourCap = clamp(s.HourCap, 0, 1000)
+	s.PlayOn = "panel" // the overlay (OBS / LIVE Studio) no longer speaks; it shows the text
+	if !reLang.MatchString(s.Lang) {
+		s.Lang = "id-ID"
+	}
+	s.Voice = shorten(strings.TrimSpace(s.Voice), 120)
+	if !reSpeechLang.MatchString(s.ElevenLang) {
+		s.ElevenLang = ""
+	}
+	s.VoiceID = strings.TrimSpace(s.VoiceID)
+	if s.VoiceID != "" && !reVoiceID.MatchString(s.VoiceID) {
+		return errors.New("suara tidak valid")
+	}
+	if s.VoiceID == "" {
+		s.VoiceName, s.VoiceCover, s.VoiceOwner, s.VoiceProvider = "", "", "", ""
+		return nil
+	}
+	s.VoiceName = shorten(strings.TrimSpace(s.VoiceName), 60)
+	if !strings.HasPrefix(s.VoiceCover, "https://") || len(s.VoiceCover) > 400 {
+		s.VoiceCover = ""
+	}
+	if !reVoiceOwner.MatchString(s.VoiceOwner) {
+		s.VoiceOwner = ""
+	}
+	if s.VoiceProvider != "fish" && s.VoiceProvider != "elevenlabs" {
+		s.VoiceProvider = ""
+	}
 	return nil
 }
+
+var commentSlots = make(chan struct{}, 2)
+
+var (
+	reLang       = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,4}){0,2}$`)
+	reSpeechLang = regexp.MustCompile(`^[a-z]{2,3}$`) // ISO 639 code sent to ElevenLabs
+)
 
 func (a *API) loadCommentTTS(accountID int64) commentTTSSettings {
 	set := defaultCommentTTS()
@@ -86,6 +146,7 @@ func (a *API) loadCommentTTS(accountID int64) commentTTSSettings {
 	if raw != nil {
 		_ = json.Unmarshal(raw, &set)
 	}
+	set.PlayOn = "panel" // saved before the panel became the only place that reads them
 	return set
 }
 
@@ -156,7 +217,9 @@ func commentText(set commentTTSSettings, filter ttsSettings, name, message strin
 	if bad != nil {
 		text = bad.ReplaceAllString(text, " ")
 	}
-	text = numbersToWords(text)
+	if set.Lang == "" || strings.HasPrefix(strings.ToLower(set.Lang), "id") {
+		text = numbersToWords(text) // in Indonesian; other languages read digits themselves
+	}
 	text = strings.TrimSpace(reSpaces.ReplaceAllString(text, " "))
 	if utf8.RuneCountInString(text) > set.MaxChars {
 		runes := []rune(text)[:set.MaxChars]
@@ -187,7 +250,11 @@ type commentState struct {
 	inHour   int
 	waiting  []heldComment // came in during the gap, newest last
 	timer    *time.Timer   // reads the next waiting comment when the gap is over
+	batch    []batchPiece  // ElevenLabs: comments read together as one voice request
+	bTimer   *time.Timer   // sends the batch commentBatchWait after its first comment
 }
+
+type batchPiece struct{ name, shown, spoken string }
 
 type heldComment struct {
 	uid, name, text string
@@ -234,8 +301,13 @@ func (cr *commentReader) hasListener(accountID int64) bool {
 
 func (cr *commentReader) forget(accountID int64) {
 	cr.mu.Lock()
-	if st := cr.state[accountID]; st != nil && st.timer != nil {
-		st.timer.Stop()
+	if st := cr.state[accountID]; st != nil {
+		if st.timer != nil {
+			st.timer.Stop()
+		}
+		if st.bTimer != nil {
+			st.bTimer.Stop()
+		}
 	}
 	delete(cr.state, accountID)
 	cr.mu.Unlock()
@@ -364,14 +436,73 @@ func (cr *commentReader) readLocked(account int64, st *commentState, uid, name, 
 		if now.Sub(st.hour) > time.Hour {
 			st.hour, st.inHour = now, 0
 		}
-		if st.inHour >= set.HourCap || !cr.api.voiceUsable(st.filter) || cr.api.elevenPaused() {
+		if st.inHour >= set.HourCap || !cr.api.voiceUsable(commentVoice(set, st.filter)) || cr.api.elevenPaused() {
 			engine = "browser" // over the hour's budget, no ElevenLabs voice picked, or ElevenLabs refusing
 		} else {
 			st.inHour++
 		}
 	}
 	filter := st.filter
+	if engine == "elevenlabs" {
+		// a few comments arriving together become one request: fewer parallel calls to ElevenLabs
+		// (it allows only a few at once) and no pile of separate clips
+		st.batch = append(st.batch, batchPiece{name: name, shown: text, spoken: spoken})
+		if len(st.batch) >= commentBatchMax {
+			return cr.takeBatch(account, st)
+		}
+		if st.bTimer == nil {
+			st.bTimer = time.AfterFunc(commentBatchWait, func() { cr.flushBatch(account) })
+		}
+		return func() {} // sent with the batch
+	}
 	return func() { cr.api.publishComment(account, 0, set, filter, engine, name, text, spoken) }
+}
+
+// takeBatch empties the account's batch and returns the call that reads it. cr.mu is held.
+func (cr *commentReader) takeBatch(account int64, st *commentState) func() {
+	if st.bTimer != nil {
+		st.bTimer.Stop()
+		st.bTimer = nil
+	}
+	pieces := st.batch
+	st.batch = nil
+	if len(pieces) == 0 {
+		return nil
+	}
+	set, filter := st.set, st.filter
+	name, shown, spoken := joinBatch(pieces)
+	return func() { cr.api.publishComment(account, 0, set, filter, "elevenlabs", name, shown, spoken) }
+}
+
+func (cr *commentReader) flushBatch(account int64) {
+	cr.mu.Lock()
+	var pub func()
+	if st := cr.state[account]; st != nil {
+		st.bTimer = nil
+		pub = cr.takeBatch(account, st)
+	}
+	cr.mu.Unlock()
+	if pub != nil && cr.hasListener(account) {
+		pub()
+	}
+}
+
+// joinBatch: one caption ("ani, budi" / "halo · mantap") and one sentence per comment, read in a row.
+func joinBatch(pieces []batchPiece) (name, shown, spoken string) {
+	if len(pieces) == 1 {
+		return pieces[0].name, pieces[0].shown, pieces[0].spoken
+	}
+	names, texts, lines := make([]string, 0, len(pieces)), make([]string, 0, len(pieces)), make([]string, 0, len(pieces))
+	for _, p := range pieces {
+		names = append(names, p.name)
+		texts = append(texts, p.shown)
+		line := strings.TrimSpace(p.spoken)
+		if r, _ := utf8.DecodeLastRuneInString(line); !strings.ContainsRune(".!?…", r) {
+			line += "."
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(names, ", "), strings.Join(texts, " · "), strings.Join(lines, " ")
 }
 
 // publishComment sends one comment to the overlays, with an MP3 when it is read by ElevenLabs
@@ -380,6 +511,7 @@ func (a *API) publishComment(accountID, overlayID int64, set commentTTSSettings,
 	data := map[string]any{
 		"id": randomHex(6), "name": shorten(name, 40), "text": shorten(shown, 200), "speak": spoken,
 		"engine": "browser", "volume": set.Volume, "rate": set.Speed, "at": time.Now().UnixMilli(),
+		"where": set.PlayOn, "lang": set.Lang, "voice": set.Voice,
 	}
 	ev := overlay.Event{Type: "comment", Overlay: overlayID, Data: data}
 	if engine != "elevenlabs" {
@@ -389,9 +521,18 @@ func (a *API) publishComment(accountID, overlayID int64, set commentTTSSettings,
 	go func() {
 		if a.ttsLimit.Allow(fmt.Sprintf("ctts:%d", accountID)) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			voice := filter
+			voice := commentVoice(set, filter)
 			voice.Speed = clamp(set.Speed, 70, 120)
-			id, err := a.synthesize(ctx, accountID, voice, a.forModel(spoken))
+			var id string
+			var err error
+			// comments use at most 2 of ElevenLabs' parallel slots, so a donation is never stuck behind a busy chat
+			select {
+			case commentSlots <- struct{}{}:
+				id, err = a.synthesize(ctx, accountID, voice, a.forModel(spoken))
+				<-commentSlots
+			case <-ctx.Done():
+				err = errors.New("antrean suara komentar penuh")
+			}
 			cancel()
 			if err != nil {
 				log.Printf("tts komentar: %v", err)
@@ -445,10 +586,65 @@ func (a *API) noteCommentOverlay(o store.Overlay) {
 
 // ---------------------------------------------------------------- endpoints
 
+// commentTTSPoll: GET /api/streamer/tts/comments/poll[?after=<n>]. The panel tab that plays
+// (the one holding the music player lock) reads the comments aloud itself when PlayOn is
+// "panel", so the browser source stays silent. Without after it only answers the cursor to
+// start from. busy: a donation is being read out on the overlay, comments wait.
+func (a *API) commentTTSPoll(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	set := a.loadCommentTTS(acc.ID)
+	if !set.Enabled || set.PlayOn != "panel" {
+		writeJSON(w, http.StatusOK, map[string]any{"on": false, "cursor": a.hub.Cursor(acc.ID), "events": []any{}})
+		return
+	}
+	a.panelListening(acc.ID)
+	raw := r.URL.Query().Get("after")
+	after, err := strconv.ParseUint(raw, 10, 64)
+	if raw == "" || err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"on": true, "cursor": a.hub.Cursor(acc.ID), "events": []any{}, "busy": a.music != nil && a.music.isDucked(acc.ID)})
+		return
+	}
+	events, cursor, ok := a.hub.Poll(acc.ID, -1, after, liveWaitMax, r.Context().Done())
+	if !ok {
+		writeErr(w, http.StatusTooManyRequests, "terlalu banyak halaman terbuka")
+		return
+	}
+	out := []json.RawMessage{}
+	for _, e := range events {
+		var head struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(e, &head) == nil && head.Type == "comment" {
+			out = append(out, e)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"on": true, "cursor": cursor, "events": out, "busy": a.music != nil && a.music.isDucked(acc.ID)})
+}
+
+// panelListening: the panel plays the comments, so they are worth reading (and the TikTok
+// reader stays on) even without an overlay holding the widget.
+func (a *API) panelListening(accountID int64) {
+	if a.comments == nil {
+		return
+	}
+	a.comments.listening(accountID)
+	if ok, _ := a.live.available(); !ok {
+		return
+	}
+	link, ok, err := a.store.LinkForAccount(accountID)
+	if err != nil || !ok {
+		return
+	}
+	if user := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(link.TikTokUsername), "@")); user != "" {
+		a.live.touch(accountID, user)
+	}
+}
+
 func (a *API) commentTTSOut(set commentTTSSettings, accountID int64) map[string]any {
 	donation := a.loadTTS(accountID)
+	voice := commentVoice(set, donation)
 	return map[string]any{
-		"settings": set, "elevenReady": a.ttsReady() && a.voiceUsable(donation), "voiceName": donation.VoiceName,
+		"settings": set, "elevenReady": a.voiceUsable(voice), "voiceName": voice.VoiceName,
+		"donationVoice": donation.VoiceName, "provider": a.cfg.TTSProvider,
 		"liveReady": func() bool { ok, _ := a.live.available(); return ok }(),
 	}
 }
@@ -502,10 +698,10 @@ func (a *API) commentTTSTest(w http.ResponseWriter, r *http.Request, acc store.A
 	name, msg := "budi_gaming", "Halo bang, semangat 100 persen live hari ini!"
 	spoken := commentText(in.Settings, filter, name, msg)
 	engine := in.Settings.Engine
-	if engine == "elevenlabs" && !(a.ttsReady() && a.voiceUsable(filter)) {
+	if engine == "elevenlabs" && !a.voiceUsable(commentVoice(in.Settings, filter)) {
 		engine = "browser"
 	}
-	a.publishComment(acc.ID, in.Overlay, in.Settings, filter, engine, name, msg, spoken)
+	a.publishComment(acc.ID, 0, in.Settings, filter, engine, name, msg, spoken)
 	writeJSON(w, http.StatusOK, map[string]any{"text": spoken, "engine": engine, "listening": a.comments != nil && a.comments.hasListener(acc.ID)})
 }
 

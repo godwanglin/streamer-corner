@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, CloudCheck, Heart, LoaderCircle, LogIn, MessageSquareText, Plus, Share2, Smile, Sparkles, Star, Trash2, UserPlus, Users } from "lucide-react";
 import { api } from "../api.js";
 import { ActionSelect, ParamInput } from "../components/Dropdown.jsx";
+import { Button } from "../components/Button.jsx";
 
 // Everything a viewer does in the LIVE besides gifts, each able to run a game action. The
 // server keeps a limit per viewer for each kind (see livetriggers.go); the hint says which.
@@ -108,7 +109,7 @@ export default function LiveTriggers({ actions, online }) {
           {save === "saving" ? <><LoaderCircle size={16} className="spin" aria-hidden /> Menyimpan…</>
             : save === "error" ? <>Gagal menyimpan</> : <><CloudCheck size={16} aria-hidden /> Tersimpan otomatis</>}
         </span>
-        {!picking && <button className="add-btn" onClick={() => setPicking(true)} disabled={items.length >= 40}><Plus size={16} aria-hidden /> Tambah</button>}
+        {!picking && <Button variant="success" onClick={() => setPicking(true)} disabled={items.length >= 40}><Plus size={16} aria-hidden /> Tambah</Button>}
       </div>
       <p className="hint">Selain gift, follow, share, tap-tap, dan lainnya juga bisa memicu efek di game. Semuanya hanya jalan saat kamu sedang di dalam game.</p>
 
@@ -123,7 +124,7 @@ export default function LiveTriggers({ actions, online }) {
               </button>
             ))}
           </div>
-          <button className="ghost small" onClick={() => setPicking(false)}>Batal</button>
+          <Button variant="secondary" size="sm" onClick={() => setPicking(false)}>Batal</Button>
         </div>
       )}
 
@@ -188,10 +189,10 @@ export default function LiveTriggers({ actions, online }) {
                   </div>
                 </div>
                 <div className="trig-actions">
-                  <button className="ghost small" disabled={dirty || !online}
+                  <Button variant="secondary" size="sm" disabled={dirty || !online}
                     title={dirty ? "Tunggu tersimpan dulu" : !online ? "Masuk ke game Roblox dulu supaya tes bisa diterima" : "Jalankan sekali di game"}
-                    onClick={() => test(t)}>Tes</button>
-                  <button className="ghost small trig-del" onClick={() => setItems((list) => list.filter((x) => x.id !== t.id))}><Trash2 size={14} aria-hidden /> Hapus</button>
+                    onClick={() => test(t)}>Tes</Button>
+                  <Button variant="secondary" size="sm" className="trig-del" onClick={() => setItems((list) => list.filter((x) => x.id !== t.id))}><Trash2 size={14} aria-hidden /> Hapus</Button>
                 </div>
               </div></div>
             </div>

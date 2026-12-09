@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { RobloxBadge, useStreamerStatus } from "../useStatus.jsx";
 import { ActionSelect, GiftSelect, ParamInput } from "../components/Dropdown.jsx";
 import LiveTriggers from "./LiveTriggers.jsx";
+import { Button } from "../components/Button.jsx";
 
 const dots = (n) => n.toLocaleString("id-ID");
 
@@ -92,9 +93,9 @@ export default function Interactions() {
         <div className="panel-head">
           <h2><Gift size={18} aria-hidden /> Aturan gift <span className="count">{rules.length}</span></h2>
           {!draft && (
-            <button className="add-btn" onClick={startAdd} disabled={catalog.length === 0}>
+            <Button variant="success" onClick={startAdd} disabled={catalog.length === 0}>
               <Plus size={16} aria-hidden /> Tambah interaksi
-            </button>
+            </Button>
           )}
         </div>
 
@@ -119,8 +120,8 @@ export default function Interactions() {
               </div>
             </div>
             <div className="composer-actions">
-              <button onClick={confirmAdd} disabled={!draft.gift}>Tambah</button>
-              <button className="ghost" onClick={() => setDraft(null)}>Batal</button>
+              <Button onClick={confirmAdd} disabled={!draft.gift}>Tambah</Button>
+              <Button variant="secondary" onClick={() => setDraft(null)}>Batal</Button>
             </div>
           </div>
         )}
@@ -152,14 +153,14 @@ export default function Interactions() {
                       onChange={(v) => setValue(rule.giftId, v)} />
                   )}
                 </div>
-                <button className="ghost small" disabled={dirty || !online}
+                <Button variant="secondary" size="sm" disabled={dirty || !online}
                   title={dirty ? "Simpan dulu" : !online ? "Masuk ke game Roblox dulu supaya tes bisa diterima" : "Kirim gift percobaan ke game"}
-                  onClick={() => test(rule)}>Tes</button>
-                <button className="icon-btn" aria-label={`Hapus ${rule.giftName}`} title="Hapus" onClick={() => removeRule(rule.giftId)}>
+                  onClick={() => test(rule)}>Tes</Button>
+                <Button variant="danger" size="sm" iconOnly aria-label={`Hapus ${rule.giftName}`} title="Hapus" onClick={() => removeRule(rule.giftId)}>
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
                     <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                </button>
+                </Button>
               </div>
             );
           })}
@@ -167,7 +168,7 @@ export default function Interactions() {
 
         {(dirty || status.text) && (
           <div className="savebar">
-            {dirty && <button onClick={save} disabled={busy}>{busy ? "Menyimpan…" : "Simpan perubahan"}</button>}
+            {dirty && <Button onClick={save} disabled={busy}>{busy ? "Menyimpan…" : "Simpan perubahan"}</Button>}
             {dirty && <span className="dim">Ada perubahan yang belum disimpan.</span>}
             {status.text && <span className={status.ok ? "ok-text" : "note"}>{status.text}</span>}
           </div>

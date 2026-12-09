@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { Button } from "../components/Button.jsx";
 
 const ROUTE_LABEL = {
   messaging: "MessagingService",
@@ -153,7 +154,7 @@ export default function AdminDashboard() {
             onChange={(e) => setForm({ ...form, username: e.target.value })} />
           <input required placeholder="Username TikTok" value={form.tiktok}
             onChange={(e) => setForm({ ...form, tiktok: e.target.value })} />
-          <button type="submit">Simpan</button>
+          <Button type="submit">Simpan</Button>
         </form>
         {error && <div className="note">{error}</div>}
         <p className="hint">Username TikTok ini yang dicocokkan dengan pemberi gift.</p>
@@ -166,7 +167,7 @@ export default function AdminDashboard() {
                   <td>{l.Username}</td>
                   <td className="mono">{l.UserID}</td>
                   <td>@{l.TikTokUsername}</td>
-                  <td><button className="danger" onClick={() => removeLink(l.UserID)}>Hapus</button></td>
+                  <td><Button variant="danger" size="sm" onClick={() => removeLink(l.UserID)}>Hapus</Button></td>
                 </tr>
               ))}
             </tbody>
@@ -187,7 +188,7 @@ export default function AdminDashboard() {
             onChange={(e) => setTest({ ...test, coins: e.target.value })} />
           <input required type="number" min="1" placeholder="Jumlah" value={test.amount}
             onChange={(e) => setTest({ ...test, amount: e.target.value })} />
-          <button className="ghost" type="submit">Kirim</button>
+          <Button variant="secondary" type="submit">Kirim</Button>
         </form>
         <p className="hint">Masuk ke antrean yang sama dengan gift sungguhan, jadi bisa dipakai untuk mengetes sambungan ke game.</p>
       </section>

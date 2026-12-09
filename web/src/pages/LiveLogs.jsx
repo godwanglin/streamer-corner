@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { Button } from "../components/Button.jsx";
 
 // Admin: every account's TikTok LIVE reader right now, and its history (live found, lost,
 // blocked, which room). Names here are panel usernames; TikTok names never reach this page.
@@ -157,7 +158,7 @@ export default function LiveLogs() {
             </table>
           </div>
         )}
-        {logs.length >= 200 && more && <button className="ghost small ll-more" onClick={loadOlder}>Muat lebih lama</button>}
+        {logs.length >= 200 && more && <Button variant="secondary" size="sm" className="ll-more" onClick={loadOlder}>Muat lebih lama</Button>}
       </section>
     </>
   );

@@ -6,6 +6,8 @@ import { copyText } from "./Overlays.jsx";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { RobloxBadge, TikTokLiveBadge, useStreamerStatus } from "../useStatus.jsx";
+import { Button } from "../components/Button.jsx";
+import { toast } from "../components/Toast.jsx";
 
 // The overlay URL is what streamers already have open in OBS, so it is what they paste. The
 // server does the same parsing again; this copy only shows what will be saved before saving.
@@ -44,7 +46,8 @@ function CopyRow({ label, value, secret }) {
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    await copyText(value);
+    if (!(await copyText(value))) return;
+    toast(`${label} disalin.`);
     setCopied(true);
     setTimeout(() => setCopied(false), 1400);
   };
@@ -56,9 +59,9 @@ function CopyRow({ label, value, secret }) {
       <code className="kv-value">{display}</code>
       <div className="kv-actions">
         {secret && (
-          <button type="button" className="soft small" onClick={() => setShown((s) => !s)}>{shown ? "Sembunyikan" : "Lihat"}</button>
+          <Button variant="secondary" size="sm" onClick={() => setShown((s) => !s)}>{shown ? "Sembunyikan" : "Lihat"}</Button>
         )}
-        <button type="button" className="small" onClick={copy}>{copied ? <><Check size={14} aria-hidden /> Tersalin</> : "Salin"}</button>
+        <Button size="sm" onClick={copy}>{copied ? <><Check size={14} aria-hidden /> Tersalin</> : "Salin"}</Button>
       </div>
     </div>
   );
@@ -94,7 +97,7 @@ function SaveButton({ state, disabled, children = "Simpan" }) {
   return (
     <div className="card-save">
       {state.text && <span className={`save-msg ${state.ok ? "ok-text" : "note"}`}>{state.text}</span>}
-      <button type="submit" className="save-btn" disabled={disabled || state.busy}>{state.busy ? "Menyimpan…" : children}</button>
+      <Button variant="success" type="submit" disabled={disabled || state.busy}>{state.busy ? "Menyimpan…" : children}</Button>
     </div>
   );
 }
@@ -193,13 +196,13 @@ function AccountCard({ saved, onSaved, presence }) {
         <p className="foot">Atur efek tiap gift di <Link to="/streamers/settings/interactions">Interaksi gift</Link>.</p>
         {edit ? (
           <div className="row">
-            {linked && <button type="button" className="soft" onClick={cancel}>Batal</button>}
+            {linked && <Button variant="secondary" onClick={cancel}>Batal</Button>}
             <SaveButton state={state} disabled={!form.robloxUsername.trim() || !form.tiktokUsername.trim()} />
           </div>
         ) : (
           <div className="row">
             {state.text && <span className={`save-msg ${state.ok ? "ok-text" : "note"}`}>{state.text}</span>}
-            <button type="button" className="soft" onClick={() => setEdit(true)}>Edit akun</button>
+            <Button variant="secondary" onClick={() => setEdit(true)}>Edit akun</Button>
           </div>
         )}
       </div>
@@ -223,7 +226,7 @@ function SaweriaCard({ saved, onSaved }) {
   };
 
   return (
-    <form className="card-panel" onSubmit={submit} style={{ "--i": 1 }}>
+    <form className="card-panel" onSubmit={submit} style={{ "--i": 0 }}>
       <div className="card-head">
         <span className="card-icon" aria-hidden><HandCoins size={22} /></span>
         <div className="card-title">
@@ -282,7 +285,7 @@ function SociabuzzCard({ saved, onSaved }) {
   };
 
   return (
-    <form className="card-panel" onSubmit={submit} style={{ "--i": 2 }}>
+    <form className="card-panel" onSubmit={submit} style={{ "--i": 1 }}>
       <div className="card-head">
         <span className="card-icon" aria-hidden><HeartHandshake size={22} /></span>
         <div className="card-title">
@@ -311,7 +314,7 @@ function SociabuzzCard({ saved, onSaved }) {
       </label>
 
       <ol className="steps">
-        <li><button type="button" className="linkish" onClick={() => setGuide(true)}>Lihat cara ambil URL overlay</button>. Tempel hasilnya di kolom di atas, ID kanalnya diambil otomatis.</li>
+        <li><Button variant="link" onClick={() => setGuide(true)}>Lihat cara ambil URL overlay</Button>. Tempel hasilnya di kolom di atas, ID kanalnya diambil otomatis.</li>
         <li>Buka menu <b>Integration</b> di dashboard Sociabuzz, lalu tempel URL webhook di atas.</li>
       </ol>
       {guide && <SociabuzzGuide onClose={() => setGuide(false)} />}
@@ -324,42 +327,68 @@ function SociabuzzCard({ saved, onSaved }) {
   );
 }
 
-export default function Settings() {
+// Pengaturan is three pages in the sidebar: Akun game, Sambungkan donasi, Tampilan.
+function useSettings() {
   const [saved, setSaved] = useState(null);
   const [error, setError] = useState("");
-  const presence = useStreamerStatus();
-
   useEffect(() => {
     api("/api/streamer/settings").then(setSaved).catch((e) => setError(e.message));
   }, []);
+  return { saved, setSaved, error };
+}
 
-  const linked = saved && saved.robloxUserId > 0;
-
+function Page({ title, desc, error, loading, children }) {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Pengaturan streamer</h1>
-        <p>Hubungkan akun game, lalu sambungkan Saweria dan Sociabuzz supaya donasinya tampil di overlay.</p>
+        <h1>{title}</h1>
+        <p>{desc}</p>
       </header>
-
       {error && <p className="banner note">{error}</p>}
-      {!saved && !error && <div className="card-panel skeleton" />}
-
-      {saved && (
-        <div className="card-stack">
-          <AccountCard saved={saved} onSaved={setSaved} presence={presence} />
-          {linked ? (
-            <>
-              <SaweriaCard saved={saved} onSaved={setSaved} />
-              <SociabuzzCard saved={saved} onSaved={setSaved} />
-            </>
-          ) : (
-            <p className="hint center">Simpan akun game dulu, setelah itu Saweria dan Sociabuzz bisa disambungkan.</p>
-          )}
-          <ThemeCard />
-        </div>
-      )}
+      {loading && !error && <div className="card-panel skeleton" />}
+      {!loading && <div className="card-stack">{children}</div>}
     </div>
+  );
+}
+
+export function AccountSettings() {
+  const { saved, setSaved, error } = useSettings();
+  const presence = useStreamerStatus();
+  const linked = saved && saved.robloxUserId > 0;
+  return (
+    <Page title="Akun game" error={error} loading={!saved}
+      desc="Hubungkan akun Roblox dan akun TikTok kamu, supaya gift dari live TikTok masuk ke game.">
+      {saved && <AccountCard saved={saved} onSaved={setSaved} presence={presence} />}
+      {linked && (
+        <p className="hint center">Sudah terhubung. Lanjut <Link to="/streamers/settings/donations">sambungkan Saweria atau Sociabuzz</Link>, atau atur efek tiap gift di <Link to="/streamers/settings/interactions">Interaksi gift</Link>.</p>
+      )}
+    </Page>
+  );
+}
+
+export function DonationSettings() {
+  const { saved, setSaved, error } = useSettings();
+  const linked = saved && saved.robloxUserId > 0;
+  return (
+    <Page title="Sambungkan donasi" error={error} loading={!saved}
+      desc="Sambungkan Saweria dan Sociabuzz supaya donasinya tampil di overlay dan bisa dibacakan.">
+      {saved && (linked ? (
+        <>
+          <SaweriaCard saved={saved} onSaved={setSaved} />
+          <SociabuzzCard saved={saved} onSaved={setSaved} />
+        </>
+      ) : (
+        <p className="hint center">Hubungkan <Link to="/streamers/settings/account">akun game</Link> dulu, setelah itu Saweria dan Sociabuzz bisa disambungkan.</p>
+      ))}
+    </Page>
+  );
+}
+
+export function AppearanceSettings() {
+  return (
+    <Page title="Tampilan" desc="Atur gaya panel ini.">
+      <ThemeCard />
+    </Page>
   );
 }
 
@@ -368,7 +397,7 @@ export default function Settings() {
 function ThemeCard() {
   const [theme, setTheme] = useTheme();
   return (
-    <section className="card-panel" style={{ "--i": 3 }}>
+    <section className="card-panel" style={{ "--i": 0 }}>
       <div className="card-head">
         <span className="card-icon" aria-hidden><Palette size={22} /></span>
         <div className="card-title">

@@ -1,11 +1,14 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { Check, Headphones, Mic, ShieldBan, Volume2, X, Play, Square } from "lucide-react";
+import { Check, Coins, HandCoins, Mic, ShieldBan, Smile, Volume2, X, Play, Square, MessageSquareText } from "lucide-react";
+import { Checklist, Field, Group, Hero, Note, SaveBar, SentenceField, Slider, Switch, speedWord } from "../components/SettingsKit.jsx";
 import { api } from "../api.js";
+import { Button } from "../components/Button.jsx";
 
 const LANGS = [["id", "Indonesia"], ["en", "Inggris"], ["", "Semua bahasa"]];
 const SORTS = [["score", "Populer"], ["task_count", "Paling dipakai"], ["created_at", "Terbaru"]];
-const CHIPS = [["{nama}", "nama"], ["{nominal}", "nominal"], ["{pesan}", "pesan"]];
+const CHIPS = [["{nama}", "nama donatur"], ["{nominal}", "nominal"], ["{pesan}", "pesan"]];
+const SAMPLE = { name: "budi", amount: "lima puluh ribu rupiah", text: "Semangat terus streamingnya bang!" };
 const EXPRESSIONS = {
   elevenlabs: ["[excited]", "[happy]", "[laughs]", "[whispers]", "[surprised]", "[sighs]"],
   fish: ["[excited]", "[happy]", "[laughing]", "[whispering]", "[surprised]", "[proud]"],
@@ -49,7 +52,7 @@ function usePlayer() {
   return { playing, play, stop };
 }
 
-function VoicePicker({ provider, current, onPick, onClose }) {
+export function VoicePicker({ provider, current, onPick, onClose }) {
   const eleven = provider === "elevenlabs";
   const [source, setSource] = useState("library");
   const [gender, setGender] = useState("");
@@ -141,31 +144,22 @@ function VoicePicker({ provider, current, onPick, onClose }) {
               {v.traits?.length > 0 && <div className="vp-traits">{v.traits.map((t) => <span key={t}>{t}</span>)}</div>}
               {v.desc && <p className="vp-desc">{v.desc}</p>}
               <div className="row">
-                <button type="button" className="small ghost" disabled={!v.sample} onClick={() => player.play(v.id, v.sample)}>
+                <Button variant="secondary" size="sm" disabled={!v.sample} onClick={() => player.play(v.id, v.sample)}>
                   {player.playing === v.id ? <><Square size={13} aria-hidden /> Stop</> : <><Play size={14} aria-hidden /> Contoh</>}
-                </button>
-                <button type="button" className="small" onClick={() => onPick(v)}>{current === v.id ? <><Check size={14} aria-hidden /> Dipilih</> : "Pilih"}</button>
+                </Button>
+                <Button size="sm" onClick={() => onPick(v)}>{current === v.id ? <><Check size={14} aria-hidden /> Dipilih</> : "Pilih"}</Button>
               </div>
             </div>
           ))}
         </div>
         {!busy && items.length === 0 && !err && <p className="vp-empty">Tidak ada suara yang cocok. Coba kata lain atau pilih "Semua bahasa".</p>}
         <div className="vp-foot">
-          {busy ? <span className="vp-empty">Mencari…</span> : more && <button type="button" className="ghost" onClick={() => fetchPage(page + 1, false)}>Muat lebih banyak</button>}
+          {busy ? <span className="vp-empty">Mencari…</span> : more && <Button variant="secondary" onClick={() => fetchPage(page + 1, false)}>Muat lebih banyak</Button>}
           <span className="vp-credit">Suara dari {PROVIDER[provider]}. Pilih suara yang boleh dipakai untuk siaran.</span>
         </div>
       </div>
     </div>,
     document.body,
-  );
-}
-
-function Range({ label, value, min, max, step = 1, suffix, onChange }) {
-  return (
-    <label className="tts-range">
-      <span>{label} <b>{value}{suffix}</b></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-    </label>
   );
 }
 
@@ -178,7 +172,6 @@ export default function TtsPanel() {
   const [heard, setHeard] = useState("");
   const [msg, setMsg] = useState({ text: "", ok: true });
   const [busy, setBusy] = useState("");
-  const tplRef = useRef(null);
   const player = usePlayer();
 
   const apply = (r) => {
@@ -191,7 +184,7 @@ export default function TtsPanel() {
     api("/api/streamer/tts").then(apply).catch((e) => setMsg({ text: e.message, ok: false }));
   }, []);
 
-  if (!set) return <section className="panel"><h2><Volume2 size={18} aria-hidden /> TTS donasi</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
+  if (!set) return <section className="panel"><h2><Volume2 size={18} aria-hidden /> Bacakan donasi</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
 
   const patch = (p) => setSet((s) => ({ ...s, ...p }));
   const voiceOk = Boolean(set.voiceId) && (set.voiceProvider || "fish") === data.provider;
@@ -201,17 +194,11 @@ export default function TtsPanel() {
   const donorTags = (data.safeTags || []).filter((t) => !otherSpelling.includes(t));
   const parsedWords = words.split(/[,\n]/).map((w) => w.trim().toLowerCase()).filter(Boolean);
   const dirty = JSON.stringify({ ...set, badWords: parsedWords }) !== savedKey;
-
-  const insert = (token) => {
-    const el = tplRef.current;
-    const v = set.template;
-    const at = el?.selectionStart ?? v.length;
-    const end = el?.selectionEnd ?? at;
-    patch({ template: (v.slice(0, at) + token + v.slice(end)).slice(0, 120) });
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
-    });
+  const sample = set.template.replaceAll("{nama}", SAMPLE.name).replaceAll("{nominal}", SAMPLE.amount).replaceAll("{pesan}", SAMPLE.text).replace(/\[[a-z ]+\]\s*/gi, "");
+  const reset = () => {
+    const old = JSON.parse(savedKey);
+    setSet(old);
+    setWords((old.badWords || []).join(", "));
   };
 
   const save = async (override) => {
@@ -219,7 +206,7 @@ export default function TtsPanel() {
     try {
       const r = await api("/api/streamer/tts", { method: "PUT", body: { ...set, ...override, badWords: parsedWords } });
       apply(r);
-      setMsg({ text: "Tersimpan. Donasi berikutnya langsung dibacakan dengan pengaturan ini.", ok: true });
+      setMsg({ text: "Tersimpan. Donasi berikutnya langsung memakai pengaturan ini.", ok: true });
     } catch (e) {
       setMsg({ text: e.message, ok: false });
     } finally {
@@ -246,116 +233,84 @@ export default function TtsPanel() {
   };
 
   return (
-    <section className="panel">
-      <h2><Volume2 size={18} aria-hidden /> TTS donasi</h2>
-      {!data.available && <p className="note">TTS belum aktif di server: {data.provider === "fish" ? "FISH_AUDIO_APIKEY" : "ELEVENLABS_API_KEY"} di .env masih kosong.</p>}
-      <div className="tts-grid">
-        <div className="tts-col">
-          <label className="tts-switch">
-            <input type="checkbox" checked={set.enabled} disabled={!data.available} onChange={(e) => patch({ enabled: e.target.checked })} />
-            <span>
-              <b>Bacakan donasi dengan suara</b>
-              <em>Nama, nominal, dan pesan dibacakan saat notifikasi donasi muncul.</em>
-            </span>
-          </label>
+    <div className="sk">
+      <Hero icon={HandCoins} title="Bacakan donasi"
+        desc="Saat notifikasi donasi muncul di overlay, nama, nominal, dan pesan donatur ikut dibacakan dengan suara."
+        checked={set.enabled} disabled={!data.available} onChange={(v) => patch({ enabled: v })} />
 
-          <div className="tts-voice">
-            {voiceOk && set.voiceCover ? <img src={set.voiceCover} alt="" /> : <span className="vp-noimg"><Mic size={24} aria-hidden /></span>}
-            <div>
-              <span className="field-label">Suara · {PROVIDER[data.provider]}</span>
-              <b>{voiceOk ? set.voiceName || "Suara pilihan" : "Belum dipilih"}</b>
-              {!voiceOk && set.voiceId && <em className="tts-old">Suara lama dari layanan lain, pilih lagi.</em>}
-            </div>
-            <button type="button" className="small" disabled={!data.available} onClick={() => setPicking(true)}>{voiceOk ? "Ganti suara" : "Pilih suara"}</button>
-          </div>
+      <Checklist items={[
+        { ok: data.available, warn: !data.available, text: data.available ? `Layanan suara ${PROVIDER[data.provider]} siap` : "Layanan suara belum diatur di server" },
+        { ok: voiceOk, text: voiceOk ? `Suara: ${set.voiceName || "dipilih"}` : "Suara belum dipilih" },
+        set.enabled && { ok: true, text: "Dibacakan di overlay bersama kartu donasi" },
+      ]} />
 
-          <div className="tts-tpl">
-            <label>
-              Yang dibacakan
-              <input ref={tplRef} value={set.template} maxLength={120} onChange={(e) => patch({ template: e.target.value })} />
-            </label>
-            <div className="ds-chips">
-              <span>Sisipkan:</span>
-              {CHIPS.map(([t, l]) => <button key={t} type="button" className="ds-chip" onClick={() => insert(t)}>{l}</button>)}
-            </div>
-            {data.tags && <div className="ds-chips">
-              <span>Ekspresi:</span>
-              {(EXPRESSIONS[data.provider] || EXPRESSIONS.elevenlabs).map((t) => <button key={t} type="button" className="ds-chip tag" onClick={() => insert(t + " ")}>{t}</button>)}
-            </div>}
-            <p className="dim tts-hint">Semua angka dibaca dalam bahasa Indonesia: 10000 jadi “sepuluh ribu”, Rp50.000 jadi “lima puluh ribu rupiah”.{data.tags ? " Ekspresi seperti [excited] membuat suaranya lebih hidup; taruh sebelum kalimat yang mau diberi ekspresi." : " Tulisan dalam kurung siku seperti [excited] tidak dibacakan."} Link di pesan otomatis dilewati.</p>
+      <Group icon={Mic} title="Suara" desc="Siapa yang membacakan, seberapa cepat, dan seberapa keras.">
+        <div className="tts-voice">
+          {voiceOk && set.voiceCover ? <img src={set.voiceCover} alt="" /> : <span className="vp-noimg"><Mic size={24} aria-hidden /></span>}
+          <div>
+            <span className="field-label">Suara dari {PROVIDER[data.provider]}</span>
+            <b>{voiceOk ? set.voiceName || "Suara pilihan" : "Belum dipilih"}</b>
+            {!voiceOk && set.voiceId && <em className="tts-old">Suara lama dari layanan lain, pilih lagi.</em>}
           </div>
-
-          <div className="tts-nums">
-            <label>
-              Nominal minimum
-              <span className="prefixed"><span>Rp</span>
-                <input inputMode="numeric" value={set.minAmount} onChange={(e) => patch({ minAmount: Number(e.target.value.replace(/\D/g, "").slice(0, 9)) || 0 })} />
-              </span>
-            </label>
-            <label>
-              Panjang maksimal
-              <span className="prefixed suffix">
-                <input inputMode="numeric" value={set.maxChars} onChange={(e) => patch({ maxChars: Number(e.target.value.replace(/\D/g, "").slice(0, 3)) || 0 })}
-                  onBlur={() => patch({ maxChars: Math.min(300, Math.max(20, set.maxChars)) })} />
-                <span>huruf</span>
-              </span>
-            </label>
-          </div>
-          <Range label="Volume" value={set.volume} min={0} max={100} suffix="%" onChange={(v) => patch({ volume: v })} />
-          <Range label="Kecepatan bicara" value={Math.min(speedMax, Math.max(speedMin, set.speed))} min={speedMin} max={speedMax} step={5} suffix="%" onChange={(v) => patch({ speed: v })} />
-          <p className="dim tts-hint tts-speed-hint">100% = normal, di bawahnya lebih pelan. Disarankan 80–90% supaya jelas didengar penonton.</p>
-          {data.tags && (
-            <>
-              <label className="toggle">
-                <input type="checkbox" checked={set.allowTags} onChange={(e) => patch({ allowTags: e.target.checked })} />
-                <span>Izinkan penonton memakai ekspresi di pesan, misal “{data.provider === "fish" ? "[laughing]" : "[laughs]"} mantap bang”</span>
-              </label>
-              {set.allowTags && (
-                <p className="dim tts-hint">Hanya ekspresi aman yang dipakai (maks 3 per pesan): {donorTags.map((t) => `[${t}]`).join(" ")}. Ekspresi lain seperti [screaming] dibuang.</p>
-              )}
-            </>
-          )}
-          <label className="toggle">
-            <input type="checkbox" checked={set.readMedia} onChange={(e) => patch({ readMedia: e.target.checked })} />
-            <span>Bacakan juga donasi media share (suara dulu, lalu videonya diputar)</span>
-          </label>
+          <Button size="sm" disabled={!data.available} onClick={() => setPicking(true)}>{voiceOk ? "Ganti suara" : "Pilih suara"}</Button>
         </div>
-
-        <div className="tts-col">
-          <div className="tts-box">
-            <b><ShieldBan size={16} aria-hidden /> Saring kata kasar</b>
-            <label className="toggle">
-              <input type="checkbox" checked={set.defaultFilter} onChange={(e) => patch({ defaultFilter: e.target.checked })} />
-              <span>Pakai daftar bawaan ({data.defaultBadWords.length} kata)</span>
-            </label>
-            <details className="tts-words">
-              <summary>Lihat daftar bawaan</summary>
-              <p>{data.defaultBadWords.join(", ")}</p>
-            </details>
-            <label>
-              Kata tambahan (pisahkan dengan koma)
-              <textarea rows={3} value={words} placeholder="contoh: nama_mantan, spam, kata_lain" onChange={(e) => setWords(e.target.value)} />
-            </label>
-            <p className="dim tts-hint">Kata yang disaring tidak dibacakan. Tulisannya tetap tampil di kartu donasi.</p>
-          </div>
-
-          <div className="tts-box">
-            <b><Headphones size={16} aria-hidden /> Coba dengarkan</b>
-            <p className="dim tts-hint">Membacakan format bacaan kamu dengan contoh donasi: <b>budi</b>, <b>Rp50.000</b>, pesan “Semangat terus streamingnya bang!”. Memakai suara, kecepatan, volume, dan filter di panel ini, walau belum disimpan.</p>
-            <div className="row">
-              <button type="button" onClick={player.playing === "preview" ? player.stop : listen} disabled={busy === "listen" || !data.available}>
-                {busy === "listen" ? "Membuat suara…" : player.playing === "preview" ? <><Square size={13} aria-hidden /> Stop</> : <><Play size={14} aria-hidden /> Dengarkan</>}
-              </button>
-            </div>
-            {heard && <p className="tts-heard">“{heard}”</p>}
-          </div>
+        <div className="sk-grid2">
+          <Slider label="Kecepatan bicara" value={Math.min(speedMax, Math.max(speedMin, set.speed))} min={speedMin} max={speedMax} step={5}
+            format={speedWord} help="Saran: 80–90% supaya jelas didengar penonton." onChange={(v) => patch({ speed: v })} />
+          <Slider label="Volume" value={set.volume} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => patch({ volume: v })} />
         </div>
-      </div>
+        <div className="sk-actions">
+          <Button variant="secondary" size="sm" onClick={player.playing === "preview" ? player.stop : listen} disabled={busy === "listen" || !data.available}>
+            {busy === "listen" ? "Membuat suara…" : player.playing === "preview" ? <><Square size={13} aria-hidden /> Stop</> : <><Play size={14} aria-hidden /> Dengarkan contoh</>}
+          </Button>
+          <span className="sk-help">Memakai pengaturan di halaman ini, walau belum disimpan.</span>
+        </div>
+        {heard && <p className="tts-heard">{"\u201c"}{heard}{"\u201d"}</p>}
+      </Group>
 
-      <div className="row tts-save">
-        <button onClick={() => save()} disabled={busy === "save" || !dirty}>{busy === "save" ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}</button>
-        {msg.text && <span className={msg.ok ? "ok-text" : "note"}>{msg.text}</span>}
-      </div>
+      <Group icon={MessageSquareText} title="Kalimat yang dibacakan" desc="Susunan kalimat saat ada donasi masuk.">
+        <SentenceField value={set.template} max={120} chips={CHIPS} onChange={(v) => patch({ template: v })} preview={sample}
+          extra={data.tags ? (EXPRESSIONS[data.provider] || EXPRESSIONS.elevenlabs) : null} extraLabel="Ekspresi"
+          help={data.tags
+            ? "Ekspresi seperti [excited] membuat suaranya lebih hidup; taruh sebelum kalimat yang mau diberi ekspresi. Angka dibaca dalam bahasa Indonesia (Rp50.000 jadi \u201clima puluh ribu rupiah\u201d)."
+            : "Angka dibaca dalam bahasa Indonesia (Rp50.000 jadi \u201clima puluh ribu rupiah\u201d). Link di pesan dilewati."} />
+        <Slider label="Panjang maksimal" value={Math.min(300, Math.max(20, set.maxChars))} min={20} max={300} step={10} format={(v) => `${v} huruf`}
+          help="Pesan yang lebih panjang dipotong." onChange={(v) => patch({ maxChars: v })} />
+      </Group>
+
+      <Group icon={Coins} title="Donasi yang dibacakan" desc="Atur donasi mana saja yang diberi suara.">
+        <Field label="Nominal minimum" help={set.minAmount ? `Donasi di bawah Rp${Number(set.minAmount).toLocaleString("id-ID")} tetap tampil, tapi tidak dibacakan.` : "Semua donasi dibacakan."}>
+          <span className="prefixed"><span>Rp</span>
+            <input inputMode="numeric" value={set.minAmount} onChange={(e) => patch({ minAmount: Number(e.target.value.replace(/\D/g, "").slice(0, 9)) || 0 })} />
+          </span>
+        </Field>
+        <Switch label="Bacakan juga donasi media share" help="Pesannya dibacakan dulu, lalu videonya diputar." checked={set.readMedia} onChange={(v) => patch({ readMedia: v })} />
+      </Group>
+
+      <Group icon={ShieldBan} title="Saring kata kasar" desc="Kata yang disaring tidak dibacakan; tulisannya tetap tampil di kartu donasi."
+        collapsible defaultOpen={false}
+        summary={`${set.defaultFilter ? `Daftar bawaan aktif (${data.defaultBadWords.length} kata)` : "Daftar bawaan mati"} · ${parsedWords.length} kata tambahan`}>
+        <Switch label="Pakai daftar bawaan" help={`${data.defaultBadWords.length} kata kasar umum dalam bahasa Indonesia.`} checked={set.defaultFilter} onChange={(v) => patch({ defaultFilter: v })} />
+        <details className="tts-words">
+          <summary>Lihat daftar bawaan</summary>
+          <p>{data.defaultBadWords.join(", ")}</p>
+        </details>
+        <Field label="Kata tambahan" help="Pisahkan dengan koma. Berlaku juga untuk Bacakan komentar.">
+          <textarea rows={3} value={words} placeholder="contoh: nama_mantan, spam, kata_lain" onChange={(e) => setWords(e.target.value)} />
+        </Field>
+      </Group>
+
+      {data.tags && (
+        <Group icon={Smile} title="Ekspresi dari penonton" desc="Penonton boleh menulis ekspresi di pesan donasi."
+          collapsible defaultOpen={false} summary={set.allowTags ? "Diizinkan" : "Tidak diizinkan"}>
+          <Switch label="Izinkan ekspresi di pesan donasi" help={`Contoh pesan: \u201c${data.provider === "fish" ? "[laughing]" : "[laughs]"} mantap bang\u201d.`} checked={set.allowTags} onChange={(v) => patch({ allowTags: v })} />
+          {set.allowTags && <Note>Hanya ekspresi aman yang dipakai (maks 3 per pesan): {donorTags.map((t) => `[${t}]`).join(" ")}. Ekspresi lain seperti [screaming] dibuang.</Note>}
+        </Group>
+      )}
+
+      {!data.available && <Note tone="bad">Suara belum bisa dipakai: kunci layanan suara belum diisi di server.</Note>}
+
+      <SaveBar dirty={dirty} busy={busy === "save"} onSave={() => save()} onReset={reset} msg={msg} />
 
       {picking && (
         <VoicePicker
@@ -365,10 +320,10 @@ export default function TtsPanel() {
           onPick={(v) => {
             patch({ voiceId: v.id, voiceName: v.title.slice(0, 60), voiceCover: v.cover || "", voiceOwner: v.owner || "", voiceProvider: v.provider || data.provider });
             setPicking(false);
-            setMsg({ text: `Suara “${v.title}” dipilih. Jangan lupa Simpan.`, ok: true });
+            setMsg({ text: `Suara \u201c${v.title}\u201d dipilih. Jangan lupa simpan.`, ok: true });
           }}
         />
       )}
-    </section>
+    </div>
   );
 }

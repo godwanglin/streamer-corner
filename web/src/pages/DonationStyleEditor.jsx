@@ -6,6 +6,7 @@ import AssetLibrary from "../overlay/AssetLibrary.jsx";
 import { FittedDonation, MediaPlaceholder } from "../overlay/DonationCard.jsx";
 import { ttsNote } from "../overlay/testTools.jsx";
 import { ANIM_IN, ANIM_OUT, FONTS, TEMPLATES, WEIGHTS, loadFont, newStyleId, normalizeStyle } from "../overlay/donationStyle.js";
+import { Button } from "../components/Button.jsx";
 
 const MODES = [
   ["text", "Teks biasa", "Tampilan saat donasi hanya berisi nama, nominal, dan pesan."],
@@ -34,7 +35,7 @@ function Slider({ label, value, min, max, step = 1, suffix = "px", onChange }) {
   return (
     <div className="ds-slider">
       <span className="ds-label">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} />
+      <input type="range" min={min} max={max} step={step} value={value} style={{ "--p": `${max > min ? ((value - min) / (max - min)) * 100 : 0}%` }} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} />
       <span className="ds-num">
         <input inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} aria-label={`${label} (angka)`} />
@@ -316,7 +317,7 @@ export default function DonationStyleEditor() {
           onChange={(e) => setStyle({ ...style, name: e.target.value })} />
         <span className="grow" />
         {dirty && <span className="ds-dirty">Belum disimpan</span>}
-        <button onClick={save} disabled={busy || !dirty}>{busy ? "Menyimpan…" : "Simpan"}</button>
+        <Button onClick={save} disabled={busy || !dirty}>{busy ? "Menyimpan…" : "Simpan"}</Button>
       </div>
       {msg.text && <p className={msg.ok ? "ok-text ds-msg" : "note ds-msg"}>{msg.text}</p>}
 
@@ -329,9 +330,9 @@ export default function DonationStyleEditor() {
 
       <div className="ds-grid">
         <div className="ds-controls">
-          <button type="button" className="small ghost ds-copy" onClick={copyFromOther}>
+          <Button variant="secondary" size="sm" className="ds-copy" onClick={copyFromOther}>
             Samakan dengan tampilan “{mode === "text" ? "Dengan media share" : "Teks biasa"}”
-          </button>
+          </Button>
 
           <Section icon={Ruler} title="Ukuran & susunan" open>
             <Slider label="Lebar kartu" value={m.w} min={200} max={1920} onChange={(v) => set("w", v)} />
@@ -393,7 +394,7 @@ export default function DonationStyleEditor() {
                   </>
                 ) : (
                   <>
-                    <button type="button" className="small" onClick={() => setPicking(!picking)}>{picking ? "Tutup" : m.badge.assetId ? "Ganti gambar" : "Pilih gambar"}</button>
+                    <Button size="sm" onClick={() => setPicking(!picking)}>{picking ? "Tutup" : m.badge.assetId ? "Ganti gambar" : "Pilih gambar"}</Button>
                     {picking && (
                       <div className="picker">
                         <AssetLibrary selected={m.badge.assetId} onPick={(id) => {
@@ -430,8 +431,8 @@ export default function DonationStyleEditor() {
             <Pick label="Saat muncul" value={m.anim.in} options={ANIM_IN} onChange={(v) => { set("anim.in", v); replay(); }} />
             <Pick label="Saat hilang" value={m.anim.out} options={ANIM_OUT} onChange={(v) => set("anim.out", v)} />
             <div className="row">
-              <button type="button" className="small" onClick={replay}><Play size={14} aria-hidden /> Lihat animasi muncul</button>
-              <button type="button" className="small ghost" onClick={playOut}>Lihat animasi hilang</button>
+              <Button size="sm" onClick={replay}><Play size={14} aria-hidden /> Lihat animasi muncul</Button>
+              <Button variant="secondary" size="sm" onClick={playOut}>Lihat animasi hilang</Button>
             </div>
           </Section>
         </div>
@@ -452,7 +453,7 @@ export default function DonationStyleEditor() {
                   media={mode === "media" ? <MediaPlaceholder /> : null} />
               </div>
             </div>
-            <p className="ds-hint">Ukuran asli {m.w} × {m.h} px. <button type="button" className="linkish" onClick={replay}>Putar ulang</button></p>
+            <p className="ds-hint">Ukuran asli {m.w} × {m.h} px. <Button variant="link" onClick={replay}>Putar ulang</Button></p>
 
             <div className="ds-sample">
               <b>Contoh donasi</b>
@@ -464,7 +465,7 @@ export default function DonationStyleEditor() {
               {mode === "media" && (
                 <label>Link YouTube untuk tes (kosongkan untuk video contoh)<input value={testLink} placeholder="https://www.youtube.com/watch?v=…" onChange={(e) => setTestLink(e.target.value)} /></label>
               )}
-              <button type="button" className="ghost" onClick={test} title="Muncul di semua overlay kamu yang sedang terbuka">Tes di overlay</button>
+              <Button variant="secondary" onClick={test} title="Muncul di semua overlay kamu yang sedang terbuka">Tes di overlay</Button>
               <p className="ds-hint">Tes memakai gaya yang sudah disimpan. Di widget Donasi pada editor overlay, pilih gaya mana yang dipakai.</p>
             </div>
           </div>

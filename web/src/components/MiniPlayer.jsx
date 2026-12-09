@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Maximize2, Minimize2, Pause, Play, SkipForward } from "lucide-react";
+import { GripHorizontal, Maximize2, Minimize2, Music2, Pause, Play, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
 import { api } from "../api.js";
 import { coverOf, isSpotify, mmss, positionOf, useSongPlayer } from "../overlay/youtube.js";
 import { geometry, post, tabsSupported, usePlayerLock, useTabMessages } from "./playerTabs.js";
+import { usePanelComments } from "./panelComments.js";
+import { Button } from "./Button.jsx";
 
 // The floating song-request player of the panel: the only place the requested songs play (an
 // overlay's Musik widget just shows them). The
@@ -37,6 +39,9 @@ const writePos = (v) => {
 
 export default function MiniPlayer() {
   const [st, setSt] = useState(null);
+  const settings = useRef(null); // the saved music settings, sent back whole when the volume changes
+  const [vol, setVol] = useState(null); // volume being dragged, before the server has it
+  const volSave = useRef(null);
   const saved = readPos();
   // Where it sits: cx = its centre from the left (so it opens the same amount to both sides), and
   // y = its distance from the nearer edge, top or bottom (so it grows away from that edge).
@@ -46,12 +51,14 @@ export default function MiniPlayer() {
   const [hover, setHover] = useState(false);
   const [dragging, setDragging] = useState(false);
   const { leader, takeOver } = usePlayerLock();
+  usePanelComments(leader); // comment TTS played here instead of on the overlay
   const shownChip = chip;
   const open = shownChip && (hover || peek || dragging); // stays open while it is dragged
   // half the chip's width folded and opened: measured, so it can touch the bezel when folded and
   // slides away from it just enough to open in full
   const [half, setHalf] = useState({ fold: 40, open: 230 });
   const inner = useRef(null);
+  const gapW = useRef(0);
   const root = useRef(null);
   const drag = useRef(null);
   const [, tick] = useState(0);
@@ -64,6 +71,7 @@ export default function MiniPlayer() {
       try {
         const r = await api("/api/streamer/music?player=1");
         if (!alive) return;
+        settings.current = r.settings;
         // the panel always plays the requests; an overlay only shows them
         setSt(r.settings.enabled ? { ...r.state, got: Date.now() } : null);
         timer = setTimeout(load, r.settings.enabled ? 2000 : 15000);
@@ -86,7 +94,26 @@ export default function MiniPlayer() {
   const report = useCallback((id, event) => {
     api("/api/streamer/music/event", { method: "POST", body: { id, event } }).catch(() => {});
   }, []);
-  const { box, playing: playingHere, start } = useSongPlayer(st, Boolean(st) && leader, report);
+  // the slider is heard at once; the setting is saved a moment after it stops moving
+  const changeVolume = (v) => {
+    setVol(v);
+    clearTimeout(volSave.current);
+    volSave.current = setTimeout(async () => {
+      if (!settings.current) return;
+      try {
+        const r = await api("/api/streamer/music", { method: "PUT", body: { ...settings.current, volume: v } });
+        settings.current = r.settings;
+        setSt((old) => (old ? { ...old, volume: r.state.volume } : old));
+      } catch {
+        /* kept for this session; the next drag tries again */
+      }
+      setVol((now) => (now === v ? null : now));
+    }, 500);
+  };
+  useEffect(() => () => clearTimeout(volSave.current), []);
+  const heard = useMemo(() => (st && vol != null ? { ...st, volume: vol } : st), [st, vol]);
+  const volume = vol ?? st?.volume ?? 60;
+  const { box, playing: playingHere, start } = useSongPlayer(heard, Boolean(st) && leader, report);
   const playing = playingHere;
   const [ghost, setGhost] = useState(null); // a chip being dragged here from another window
   const others = useRef(new Map()); // tab id -> its window on the screen
@@ -260,7 +287,9 @@ export default function MiniPlayer() {
     const el = root.current;
     if (!el || !shownChip) return;
     const fold = open ? half.fold : el.offsetWidth / 2;
-    const full = fold * 2 + (inner.current?.scrollWidth || 380) + 12;
+    // opened, the empty middle of the folded pill gives way to the title and controls
+    if (!open) gapW.current = el.querySelector(".mp-island-gap")?.offsetWidth || 0;
+    const full = fold * 2 - gapW.current + (inner.current?.scrollWidth || 380) + 12;
     if (Math.abs(fold - half.fold) > 1 || Math.abs(full / 2 - half.open) > 1) setHalf({ fold, open: full / 2 });
   });
 
@@ -306,7 +335,7 @@ export default function MiniPlayer() {
   const style = { ...(spot && cur.tint ? { "--tint": cur.tint } : null), left, [pos.v]: shownChip ? Math.max(CHIP_EDGE, pos.y) : Math.max(EDGE, pos.y), transformOrigin: pos.v === "bottom" ? "50% 100%" : "50% 0%" };
 
   return (<>{ghostEl}{createPortal(
-    <div ref={root} className={"mp" + (shownChip ? " chip" : "") + (spot ? " spot" : "") + (open ? " open" : "") + (dragging ? " dragging" : "")} style={style}
+    <div ref={root} className={"mp" + (shownChip ? " chip" : "") + (spot ? " spot" : "") + (cur && !st.paused && playing ? " live" : "") + (open ? " open" : "") + (dragging ? " dragging" : "")} style={style}
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => {
         setHover(false);
@@ -324,18 +353,19 @@ export default function MiniPlayer() {
         )}
       </div>
       {shownChip ? (
-        // Dynamic-Island style: only the beat while folded; hovering opens the full controls
+        // Dynamic-Island style: folded it is a long black pill with the cover on the left and the
+        // sound wave on the right; hovering opens the title and controls between them
         <div className="mp-island">
-          <span className={"mp-eq" + (cur && !st.paused && playing ? " on" : "")} aria-label={cur ? (st.paused ? "Dijeda" : "Sedang diputar") : "Antrean kosong"}>
-            <i /><i /><i /><i />
-          </span>
+          {cur
+            ? <img className="mp-island-cover" src={coverOf(cur)} alt="" draggable={false} />
+            : <span className="mp-island-cover empty" aria-hidden><Music2 size={15} /></span>}
+          <span className="mp-island-gap" aria-hidden />
           <div className="mp-island-full"><div className="mp-island-inner" ref={inner}>
             {cur ? (
               <>
-                <img src={coverOf(cur)} alt="" draggable={false} className={spot ? "square" : ""} />
                 <span className="mp-island-text">
                   <b title={cur.title}>{cur.title}</b>
-                  <em>{mmss(at)} / {mmss(cur.duration)} · req {cur.by}</em>
+                  <em>{mmss(at)} / {mmss(cur.duration)} · {cur.auto ? "otomatis" : `req ${cur.by}`}</em>
                 </span>
                 {stalled && <button type="button" className="mp-ib" title="Mulai putar" aria-label="Mulai putar" onClick={start}><Play size={15} /></button>}
                 {st.paused
@@ -348,6 +378,9 @@ export default function MiniPlayer() {
             )}
             <button type="button" className="mp-ib" title="Buka player" aria-label="Buka player" onClick={() => toggle(false)}><Maximize2 size={14} /></button>
           </div></div>
+          <span className={"mp-wave" + (cur && !st.paused && playing ? " on" : "")} role="img" aria-label={cur ? (st.paused ? "Dijeda" : "Sedang diputar") : "Antrean kosong"}>
+            <i /><i /><i /><i /><i /><i /><i />
+          </span>
           {cur && <span className="mp-island-bar"><i style={{ width: `${(at / cur.duration) * 100}%` }} /></span>}
         </div>
       ) : (
@@ -362,16 +395,25 @@ export default function MiniPlayer() {
               {spot && <span className="mp-spot-tag">Dari link Spotify</span>}
               <b title={cur.title}>{cur.title}</b>
               {spot && <span className="mp-artist">{cur.channel}</span>}
-              <em>req {cur.by} · {mmss(at)} / {mmss(cur.duration)}</em>
+              <em>{cur.auto ? "Rekomendasi otomatis" : `req ${cur.by}`} · {mmss(at)} / {mmss(cur.duration)}</em>
               <div className="mq-bar"><i style={{ width: `${(at / cur.duration) * 100}%` }} /></div>
               <div className="mp-ctl">
-                {stalled && <button type="button" className="small" onClick={start}><Play size={14} aria-hidden /> Mulai putar</button>}
+                {stalled && <Button size="sm" onClick={start}><Play size={14} aria-hidden /> Mulai putar</Button>}
                 {st.paused
-                  ? <button type="button" className="small" onClick={() => control("resume")}><Play size={14} aria-hidden /> Lanjut</button>
-                  : <button type="button" className="small ghost" onClick={() => control("pause")}><Pause size={14} aria-hidden /> Jeda</button>}
-                <button type="button" className="small ghost" onClick={() => control("skip")}><SkipForward size={14} aria-hidden /> Skip</button>
+                  ? <Button size="sm" onClick={() => control("resume")}><Play size={14} aria-hidden /> Lanjut</Button>
+                  : <Button variant="secondary" size="sm" onClick={() => control("pause")}><Pause size={14} aria-hidden /> Jeda</Button>}
+                <Button variant="secondary" size="sm" onClick={() => control("skip")}><SkipForward size={14} aria-hidden /> Skip</Button>
                 <span className="dim">{st.queue.length} antre</span>
               </div>
+              <label className="mp-vol" title="Volume musik">
+                <button type="button" className="mp-ib" aria-label={volume ? "Bisukan" : "Nyalakan suara"}
+                  onClick={() => changeVolume(volume ? 0 : 60)}>
+                  {volume === 0 ? <VolumeX size={15} /> : volume < 50 ? <Volume1 size={15} /> : <Volume2 size={15} />}
+                </button>
+                <input type="range" min={0} max={100} value={volume} aria-label="Volume musik"
+                  style={{ "--p": `${volume}%` }} onChange={(e) => changeVolume(Number(e.target.value))} />
+                <span className="mp-vol-n">{volume}%</span>
+              </label>
             </div>
           ) : (
             <p className="mp-empty">Belum ada lagu. Penonton bisa ketik <code>!play judul - artis</code>.</p>

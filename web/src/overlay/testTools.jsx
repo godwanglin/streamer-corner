@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../api.js";
 import { loadGiftCatalog } from "./widgets.jsx";
+import { Button } from "../components/Button.jsx";
 
 // Sample gifts and donations for one overlay, shared by the editor and the browser preview.
 // They go through the same live channel as real ones but never reach the game.
@@ -35,9 +36,9 @@ export async function sendTestGift(overlayId) {
 // Why a sample donation was not read aloud, from the server's answer.
 const TTS_REASON = {
   unavailable: "TTS belum aktif di server.",
-  off: "TTS sedang mati. Nyalakan di panel “TTS donasi” di halaman Overlay.",
-  voice: "Belum ada suara untuk layanan TTS yang dipakai. Pilih suara di panel “TTS donasi” lalu Simpan.",
-  media: "Donasi media share tidak dibacakan. Nyalakan opsinya di panel “TTS donasi”.",
+  off: "TTS sedang mati. Nyalakan di menu Suara (TTS) → Bacakan donasi.",
+  voice: "Belum ada suara untuk layanan TTS yang dipakai. Pilih suara di menu Suara (TTS) → Bacakan donasi, lalu Simpan.",
+  media: "Donasi media share tidak dibacakan. Nyalakan opsinya di menu Suara (TTS) → Bacakan donasi.",
 };
 export const ttsNote = (reason) => (reason ? `Tanpa suara: ${TTS_REASON[reason] || reason}` : "");
 
@@ -88,8 +89,8 @@ export function MediaTestDialog({ onSend, onClose }) {
         </label>
         <p className="mt-note">Donasi contoh dengan video ini muncul di overlay ini selama 15 detik. Biarkan link bawaan kalau hanya ingin melihat tampilannya.</p>
         <div className="row">
-          <button type="submit">Kirim</button>
-          <button type="button" className="ghost" onClick={() => setLink(SAMPLE_MEDIA)}>Pakai video contoh</button>
+          <Button type="submit">Kirim</Button>
+          <Button variant="secondary" onClick={() => setLink(SAMPLE_MEDIA)}>Pakai video contoh</Button>
         </div>
       </form>
     </div>,

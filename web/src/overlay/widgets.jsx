@@ -5,6 +5,7 @@ import { loadYouTubeApi } from "./youtube.js";
 import { fmtSeconds } from "../components/Dropdown.jsx";
 import { mediaEmbed, resolveYouTube } from "./media.js";
 import { FittedDonation } from "./DonationCard.jsx";
+import { createCommentSpeaker } from "./commentSpeaker.js";
 import { useDonationStyle } from "./donationStyle.js";
 import "./overlay.css";
 
@@ -23,7 +24,7 @@ export const WIDGETS = {
   donate: { label: "Donasi", Icon: HandCoins, desc: "Notifikasi donasi Saweria dan Sociabuzz. Tampilannya diatur di Gaya donasi.", base: { w: 760, h: 220 }, props: { duration: 6 } },
   gifts: { label: "Daftar gift", Icon: ListOrdered, desc: "Daftar gift dan efeknya di game, dari halaman Interaksi gift. Bergantian sendiri kalau tidak muat.", base: { w: 620, h: 520 }, props: { title: "Kirim gift, ubah game!", perPage: 5, pageSec: 8, sort: "cheap", showCoins: true } },
   music: { label: "Musik (request)", Icon: Music2, desc: "Lagu request penonton lewat !play / !req di komentar live, lengkap dengan antreannya.", base: { w: 720, h: 260 }, props: { showQueue: true, queueCount: 3, notes: true, cover: true } },
-  comments: { label: "Suara komentar", Icon: MessageCircle, desc: "Membacakan komentar live TikTok. Suara dan jedanya diatur di panel TTS komentar.", base: { w: 760, h: 140 }, props: { caption: true, captionSec: 6 } },
+  comments: { label: "Teks komentar", Icon: MessageCircle, desc: "Menampilkan teks komentar yang sedang dibacakan (suaranya dari panel). Diatur di menu Suara (TTS) → Bacakan komentar.", base: { w: 760, h: 140 }, props: { caption: true, captionSec: 6 } },
 };
 
 // Donation readings come first: while a donation is on screen, comment readings wait.
@@ -609,138 +610,35 @@ export function DonateWidget({ item, bus, preview }) {
 
 const SAMPLE_COMMENT = { id: "sample", name: "budi_gaming", text: "Halo bang, semangat live hari ini!" };
 
-// Reads live comments aloud: an MP3 made by ElevenLabs, or the browser's own speech (free).
-// At most three wait; anything older than 30 s is dropped so the reading never lags the chat.
+// Shows the live comment being read aloud. The panel tab does the reading (see
+// components/panelComments.js), so the overlay stays silent and only shows the text.
 export function CommentWidget({ item, bus, preview }) {
   const { caption = true, captionSec = 6 } = item.props;
   const [shown, setShown] = useState(null);
 
   useEffect(() => {
-    const queue = [];
-    let playing = null; // { token, stop }
-    let hide = null;
-    let alive = true;
-    const synth = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
-    synth?.getVoices(); // starts loading the voice list
-    const indonesian = () => {
-      const vs = synth?.getVoices() || [];
-      const id = vs.filter((v) => /^id([-_]|$)/i.test(v.lang));
-      return id.find((v) => /natural|online|google/i.test(v.name)) || id[0] || null;
-    };
-    const stop = () => {
-      if (playing) playing.stop();
-      playing = null;
-    };
-    const next = () => {
-      if (!alive || playing || donationGate.busy) return;
-      let c = queue.shift();
-      while (c && Date.now() - c.got > 30000) c = queue.shift();
-      if (!c) return;
-      const token = {};
-      let safety = null;
-      const done = () => {
-        if (!playing || playing.token !== token) return;
-        clearTimeout(safety);
-        playing = null;
-        setTimeout(next, 400);
-      };
-      if (caption) {
-        clearTimeout(hide);
-        setShown({ ...c, key: c.id + ":" + c.got });
-        hide = setTimeout(() => setShown(null), Math.max(2, captionSec) * 1000);
-      }
-      const volume = Math.min(1, Math.max(0, (Number(c.volume) || 80) / 100));
-      if (c.engine === "elevenlabs" && c.tts) {
-        const a = new Audio(c.tts);
-        a.volume = volume;
-        playing = {
-          token,
-          stop: () => {
-            clearTimeout(safety);
-            a.onended = a.onerror = null;
-            a.pause();
-            a.removeAttribute("src");
-            a.load();
-          },
-        };
-        a.onended = a.onerror = done;
-        a.play().catch(done);
-      } else if (synth && c.speak) {
-        const u = new SpeechSynthesisUtterance(c.speak);
-        u.lang = "id-ID";
-        const v = indonesian();
-        if (v) u.voice = v;
-        u.rate = Math.min(2, Math.max(0.5, (Number(c.rate) || 100) / 100));
-        u.volume = volume;
-        playing = {
-          token,
-          stop: () => {
-            clearTimeout(safety);
-            u.onend = u.onerror = null;
-            synth.cancel();
-          },
-        };
-        let started = false;
-        u.onstart = () => {
-          started = true;
-        };
-        u.onend = u.onerror = done;
-        synth.cancel(); // a stuck earlier utterance would block this one
-        synth.speak(u);
-        // some browser sources never start speaking (no voice, muted engine): move on quickly
-        // instead of holding the queue for the full safety time
-        const wd = setTimeout(() => {
-          if (!started && playing?.token === token) {
-            playing?.stop();
-            done();
-          }
-        }, 3000);
-        const stopSpeech = playing.stop;
-        playing.stop = () => {
-          clearTimeout(wd);
-          stopSpeech();
-        };
-      } else {
-        playing = { token, stop: () => clearTimeout(safety) };
-        safety = setTimeout(done, Math.max(2, captionSec) * 1000);
-        return;
-      }
-      safety = setTimeout(() => {
-        const p = playing;
-        if (p && p.token === token) {
-          p.stop();
-          playing = null;
-          next();
-        }
-      }, 30000);
-    };
+    const sp = createCommentSpeaker({
+      isBusy: () => donationGate.busy,
+      onShow: setShown,
+      onHide: () => setShown(null),
+      caption,
+      captionSec,
+    });
     const offBus = bus.on((ev) => {
       if (ev.type !== "comment") return;
-      queue.push({ ...ev, got: Date.now() });
-      while (queue.length > 3) queue.shift();
-      next();
+      sp.push({ ...ev, mute: true }); // the panel reads it aloud; the overlay only shows it
     });
-    const onGate = (busy) => {
-      if (busy) {
-        stop(); // a donation cuts the comment short
-        clearTimeout(hide);
-        setShown(null);
-      } else next();
-    };
-    donationGate.subs.add(onGate);
+    donationGate.subs.add(sp.gate);
     return () => {
-      alive = false;
       offBus();
-      donationGate.subs.delete(onGate);
-      stop();
-      clearTimeout(hide);
-      setShown(null);
+      donationGate.subs.delete(sp.gate);
+      sp.destroy();
     };
   }, [bus, caption, captionSec]);
 
   const c = shown || (preview ? { ...SAMPLE_COMMENT, key: "sample" } : null);
   if (!c || !caption) {
-    return preview ? <div className="cm-ghost"><MessageCircle size={28} /> Suara komentar (tidak terlihat di live)</div> : null;
+    return preview ? <div className="cm-ghost"><MessageCircle size={28} /> Teks komentar (muncul saat komentar dibacakan)</div> : null;
   }
   return (
     <div className="cm-wrap" key={c.key}>

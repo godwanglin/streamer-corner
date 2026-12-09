@@ -63,7 +63,7 @@ export function MusicWidget({ item, bus, preview }) {
           <div className="ov-music-info">
             <span className="ov-music-label"><Music2 /> {shown.paused ? "Dijeda" : "Sedang diputar"}{isSpotify(cur) && <em className="ov-music-spot">Spotify</em>}</span>
             <b className="ov-music-title">{cur.title}</b>
-            <span className="ov-music-meta">{cur.channel}{cur.by ? ` · req ${cur.by}` : ""}</span>
+            <span className="ov-music-meta">{cur.channel}{cur.auto ? "" : cur.by ? ` · req ${cur.by}` : ""}</span>
             <div className="ov-music-bar"><i style={{ width: `${cur.duration ? (pos / cur.duration) * 100 : 0}%` }} /></div>
             <span className="ov-music-time">{mmss(pos)} / {mmss(cur.duration)}</span>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clapperboard, Eye, EyeOff, Gift, HandCoins } from "lucide-react";
 import { MediaTestDialog, sendTestDonation, sendTestGift, ttsNote } from "./testTools.jsx";
+import { Button } from "../components/Button.jsx";
 
 const BGS = [["check", "Kotak"], ["dark", "Gelap"], ["light", "Terang"], ["none", "Transparan"]];
 
@@ -64,7 +65,7 @@ export default function PreviewTools({ overlay, bg, setBg }) {
           <div className="pv-gate-icon" aria-hidden>▶</div>
           <h2 id="pv-title">Pratinjau overlay “{overlay.name}”</h2>
           <p>Klik sekali supaya browser mengizinkan suara. Setelah itu video media share langsung berputar otomatis saat dites.</p>
-          <button type="button" autoFocus onClick={(e) => { e.stopPropagation(); start(); }}>Mulai pratinjau</button>
+          <Button autoFocus onClick={(e) => { e.stopPropagation(); start(); }}>Mulai pratinjau</Button>
           <em>Ini halaman pratinjau. Untuk OBS atau TikTok LIVE Studio, pakai link overlay tanpa ?preview.</em>
         </div>
       </div>
@@ -78,9 +79,9 @@ export default function PreviewTools({ overlay, bg, setBg }) {
       ) : (
         <div className="pv-bar">
           <b className="pv-name">{overlay.name}</b>
-          <button type="button" onClick={() => run(() => sendTestGift(overlay.id), "Gift contoh terkirim.")}><Gift size={16} /> Tes gift</button>
-          <button type="button" onClick={() => run(() => sendTestDonation(overlay.id, overlay.items), "Donasi contoh terkirim.")}><HandCoins size={16} /> Tes donasi</button>
-          <button type="button" onClick={() => setMediaTest(true)}><Clapperboard size={16} /> Tes media share</button>
+          <Button onClick={() => run(() => sendTestGift(overlay.id), "Gift contoh terkirim.")}><Gift size={16} /> Tes gift</Button>
+          <Button onClick={() => run(() => sendTestDonation(overlay.id, overlay.items), "Donasi contoh terkirim.")}><HandCoins size={16} /> Tes donasi</Button>
+          <Button onClick={() => setMediaTest(true)}><Clapperboard size={16} /> Tes media share</Button>
           <span className="pv-sep" />
           <div className="segmented pv-bg">
             {BGS.map(([v, l]) => (

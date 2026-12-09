@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { homeFor, useAuth } from "../auth.jsx";
+import { Button } from "../components/Button.jsx";
 
 export default function Login() {
   const { me, setMe } = useAuth();
@@ -60,7 +61,7 @@ export default function Login() {
           </label>
         )}
         {error && <div className="note">{error}</div>}
-        <button type="submit" disabled={busy}>{busy ? "Tunggu…" : mode === "login" ? "Masuk" : "Buat akun"}</button>
+        <Button type="submit" disabled={busy}>{busy ? "Tunggu…" : mode === "login" ? "Masuk" : "Buat akun"}</Button>
       </form>
     </div>
   );

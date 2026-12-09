@@ -115,3 +115,38 @@ func TestCommentPicking(t *testing.T) {
 	}
 	a.comments.forget(1)
 }
+
+func TestCommentTTSPlayOnLangVoice(t *testing.T) {
+	s := defaultCommentTTS()
+	s.PlayOn, s.Lang, s.Voice = "obs", "id-ID; drop", "  Microsoft Ardi Online  "
+	if err := s.clean(); err != nil {
+		t.Fatal(err)
+	}
+	if s.PlayOn != "panel" || s.Lang != "id-ID" || s.Voice != "Microsoft Ardi Online" {
+		t.Fatalf("clean: %+v", s)
+	}
+	s.PlayOn, s.Lang = "panel", "en-US"
+	if err := s.clean(); err != nil || s.PlayOn != "panel" || s.Lang != "en-US" {
+		t.Fatalf("keep: %v %+v", err, s)
+	}
+	if got := commentText(s, ttsSettings{}, "budi", "beli 5 dong"); got != "budi bilang beli 5 dong" {
+		t.Fatalf("english keeps digits: %q", got)
+	}
+}
+
+func TestJoinBatch(t *testing.T) {
+	name, shown, spoken := joinBatch([]batchPiece{
+		{name: "ani", shown: "halo", spoken: "ani bilang halo"},
+		{name: "budi", shown: "mantap!", spoken: "budi bilang mantap!"},
+		{name: "cici", shown: "gas", spoken: "cici bilang gas"},
+	})
+	if name != "ani, budi, cici" || shown != "halo · mantap! · gas" {
+		t.Fatalf("caption: %q / %q", name, shown)
+	}
+	if spoken != "ani bilang halo. budi bilang mantap! cici bilang gas." {
+		t.Fatalf("spoken: %q", spoken)
+	}
+	if n, s, sp := joinBatch([]batchPiece{{"a", "b", "a bilang b"}}); n != "a" || s != "b" || sp != "a bilang b" {
+		t.Fatalf("single: %q %q %q", n, s, sp)
+	}
+}

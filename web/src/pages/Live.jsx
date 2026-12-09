@@ -171,7 +171,7 @@ export default function Live() {
           ) : (
             snap?.detail && snap.state !== "live" && <span className="dim lv-detail">{snap.detail}</span>
           )}
-          {snap?.state === "nolink" && <Link to="/streamers/settings">Isi di Pengaturan</Link>}
+          {snap?.state === "nolink" && <Link to="/streamers/settings/account">Isi di Pengaturan → Akun game</Link>}
           {snap && snap.state !== "nolink" && snap.state !== "unavailable" && (
             snap.inGame ? (
               <span className="presence on" title="Gift dari live ini memicu interaksi di game"><i /> Di game · gift diteruskan</span>

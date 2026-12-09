@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -67,8 +68,39 @@ type elevenErr struct {
 
 func (e *elevenErr) Error() string { return fmt.Sprintf("elevenlabs %d: %s", e.status, e.body) }
 
-func (a *API) elevenCall(ctx context.Context, voiceID, text string, speed int, withSettings bool) (string, error) {
+// elevenSlots: ElevenLabs refuses more than a few requests at once per subscription (429
+// concurrent_limit_exceeded; 3 on the current plan). Busy chat no longer fires them all together:
+// the rest wait here for a free slot, as long as their context allows.
+var elevenSlots = make(chan struct{}, 3)
+
+func (a *API) elevenCall(ctx context.Context, voiceID, text, lang string, speed int, withSettings bool) (string, error) {
+	for try := 0; ; try++ {
+		select {
+		case elevenSlots <- struct{}{}:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		id, err := a.elevenCallOnce(ctx, voiceID, text, lang, speed, withSettings)
+		<-elevenSlots
+		// still too many at once (another server on the same key): wait a moment and try again
+		var e *elevenErr
+		if try < 3 && errors.As(err, &e) && e.status == http.StatusTooManyRequests && strings.Contains(e.body, "concurrent") {
+			select {
+			case <-time.After(time.Duration(600*(try+1)) * time.Millisecond):
+				continue
+			case <-ctx.Done():
+				return "", err
+			}
+		}
+		return id, err
+	}
+}
+
+func (a *API) elevenCallOnce(ctx context.Context, voiceID, text, lang string, speed int, withSettings bool) (string, error) {
 	payload := map[string]any{"text": text, "model_id": a.cfg.ElevenModel}
+	if lang != "" {
+		payload["language_code"] = lang // read as this language even when the text looks like another
+	}
 	if withSettings {
 		// ElevenLabs accepts roughly 0.7–1.2 times normal speed
 		payload["voice_settings"] = map[string]any{"speed": float64(clamp(speed, 70, 120)) / 100}
@@ -104,7 +136,7 @@ func retryable(err error) (*elevenErr, bool) {
 }
 
 func (a *API) elevenSynthesize(ctx context.Context, accountID int64, set ttsSettings, text string) (string, error) {
-	id, err := a.elevenCall(ctx, set.VoiceID, text, set.Speed, true)
+	id, err := a.elevenCall(ctx, set.VoiceID, text, set.Lang, set.Speed, true)
 	if err == nil {
 		return id, nil
 	}
@@ -118,7 +150,7 @@ func (a *API) elevenSynthesize(ctx context.Context, accountID int64, set ttsSett
 		if added, addErr := a.elevenAddVoice(ctx, set); addErr == nil {
 			voiceID = added
 			a.rememberVoiceID(accountID, set.VoiceID, added)
-			if id, err = a.elevenCall(ctx, voiceID, text, set.Speed, true); err == nil {
+			if id, err = a.elevenCall(ctx, voiceID, text, set.Lang, set.Speed, true); err == nil {
 				return id, nil
 			}
 		} else {
@@ -127,7 +159,7 @@ func (a *API) elevenSynthesize(ctx context.Context, accountID int64, set ttsSett
 	}
 	// some models refuse voice_settings; try once more without them
 	if _, ok := retryable(err); ok {
-		return a.elevenCall(ctx, voiceID, text, set.Speed, false)
+		return a.elevenCall(ctx, voiceID, text, set.Lang, set.Speed, false)
 	}
 	return "", err
 }
@@ -167,6 +199,18 @@ func (a *API) elevenAddVoice(ctx context.Context, set ttsSettings) (string, erro
 func (a *API) rememberVoiceID(accountID int64, oldID, newID string) {
 	if oldID == newID {
 		return
+	}
+	// the comment TTS may use the same library voice, or its own
+	if c := a.loadCommentTTS(accountID); c.VoiceID == oldID {
+		c.VoiceID, c.VoiceOwner = newID, ""
+		if raw, err := json.Marshal(c); err == nil {
+			if err := a.store.SetCommentTTSSettings(accountID, raw); err != nil {
+				log.Printf("comment tts settings: %v", err)
+			}
+		}
+		if a.comments != nil {
+			a.comments.forget(accountID)
+		}
 	}
 	set := a.loadTTS(accountID)
 	if set.VoiceID != oldID {
