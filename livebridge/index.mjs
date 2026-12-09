@@ -15,6 +15,7 @@ const watches = new Map(); // account -> { user, conn, timer, tries, stopped }
 let blockedUntil = Number(process.env.LIVEBRIDGE_BLOCKED_UNTIL) || 0;
 let blocks = 0;
 const BLOCK_WAIT = [10, 20, 30].map((m) => m * 60000);
+const OFFLINE_WAIT = [60000, 120000, 180000, 300000]; // not live: how long until the next look
 // The sign server (Euler Stream) has a daily quota; when it says "enough", stop asking for a while.
 const LIMIT_WAIT = 30 * 60000;
 const SIGN_KEY = process.env.LIVEBRIDGE_SIGN_KEY || "";
@@ -135,6 +136,7 @@ async function connect(account) {
     }
     // tries is only cleared once the connection has held a while (see DISCONNECTED)
     w.upAt = Date.now();
+    w.offline = 0;
     blocks = 0;
     status(account, "live", str(state?.roomId, 30));
   } catch (e) {
@@ -163,10 +165,21 @@ async function connect(account) {
       schedule(account, w, blockedUntil - Date.now() + Math.floor(Math.random() * 5000));
       return;
     }
-    const offline = /offline|not.*live|isn't online|UserOffline/i.test(msg) || e?.constructor?.name === "UserOfflineError";
+    // "not live" is often wrapped in a generic "Error while connecting": look through the chain
+    const offline = chain(e).some((x) => x?.constructor?.name === "UserOfflineError" ||
+      /offline|not.*live|isn't online|UserOffline|LIVE has ended/i.test(String(x?.message || "")));
     status(account, offline ? "offline" : "error", offline ? "" : msg);
-    // not live: look again every minute; errors back off up to 3 minutes
-    schedule(account, w, offline ? 60000 : Math.min(180000, 15000 * w.tries));
+    // Every look costs a request to TikTok from this server, and asking too often is what gets
+    // the device blocked. Not live: 1, 2, 3, then every 5 minutes (+ up to 30 s at random).
+    // Errors: 30 s doubling up to 10 minutes.
+    let wait;
+    if (offline) {
+      w.offline = (w.offline || 0) + 1;
+      wait = OFFLINE_WAIT[Math.min(w.offline - 1, OFFLINE_WAIT.length - 1)];
+    } else {
+      wait = Math.min(600000, 30000 * 2 ** Math.min(w.tries - 1, 5));
+    }
+    schedule(account, w, wait + Math.floor(Math.random() * 30000));
   }
 }
 
@@ -174,7 +187,7 @@ function watch(account, user) {
   const old = watches.get(account);
   if (old && old.user === user && !old.stopped) return;
   if (old) unwatch(account);
-  const w = { user, conn: null, timer: null, tries: 0, stopped: false };
+  const w = { user, conn: null, timer: null, tries: 0, offline: 0, stopped: false };
   watches.set(account, w);
   connect(account);
 }

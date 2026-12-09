@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ type liveEvent struct {
 
 type liveFeed struct {
 	user       string
+	logged     string // last reader state written to the server log (see logLiveState)
 	state      string // connecting | live | offline | error | stopped
 	detail     string
 	since      int64
@@ -306,6 +308,7 @@ func (h *liveHub) handle(line []byte) {
 				f.since = time.Now().UnixMilli()
 			}
 		}
+		f.logged = logLiveState(head.Account, f.user, f.logged, head.State, head.Detail)
 		f.state, f.detail = head.State, shorten(head.Detail, 200)
 		if head.State == "blocked" || head.State == "limited" {
 			if until, err := strconv.ParseInt(head.Detail, 10, 64); err == nil && until >= h.blocked {
@@ -552,3 +555,34 @@ func (p *prefixWriter) Write(b []byte) (int, error) {
 	}
 	return len(b), nil
 }
+
+// logLiveState writes a reader's state to the server log when it really changes (live, not live,
+// error, blocked), so a streamer's "my live is not read" can be traced afterwards. "connecting"
+// is skipped (it comes before every look). Only the account number goes in: never the TikTok
+// name, viewers or comments. It returns the state now on record.
+func logLiveState(account int64, user, logged, state, detail string) string {
+	if state == "connecting" || state == logged {
+		return logged
+	}
+	note := ""
+	switch state {
+	case "live":
+		note = "membaca live"
+	case "offline":
+		note = "tidak sedang live"
+	case "blocked", "limited":
+		if ms, err := strconv.ParseInt(detail, 10, 64); err == nil {
+			note = "jeda sampai " + time.UnixMilli(ms).Format("15:04")
+		}
+	case "error":
+		d := reAtName.ReplaceAllString(detail, "<akun>")
+		if user != "" {
+			d = strings.ReplaceAll(d, user, "<akun>")
+		}
+		note = shorten(d, 120)
+	}
+	log.Printf("live akun %d: %s (%s)", account, state, note)
+	return state
+}
+
+var reAtName = regexp.MustCompile(`@[A-Za-z0-9._]+`)
