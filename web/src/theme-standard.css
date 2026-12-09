@@ -1,0 +1,124 @@
+/* "Standar" theme: a plain, familiar dashboard look (neutral dark slate, one blue accent, Inter,
+   flat buttons, thin borders) for streamers who do not want the game's style. It only swaps the
+   tokens of index.css and flattens the few parts that are drawn in the game's style. Switched with
+   <html data-theme="standard"> (see theme.js); the overlay pages never get it. */
+
+:root[data-theme="standard"] {
+  --ink: #0b0d12;
+  --ink-soft: #475063;
+  --gold-top: #60a5fa;
+  --gold-bot: #3b82f6;
+  --orange-top: #3b82f6;
+  --orange-bot: #2563eb;
+  --green-top: #22c55e;
+  --green-bot: #16a34a;
+  --red-top: #ef4444;
+  --red-bot: #dc2626;
+  --red-back: #b91c1c;
+  --blue-top: #3b82f6;
+  --blue-bot: #2563eb;
+  --tan-top: #1b1f2a;
+  --tan-bot: #171b24;
+  --cream: #e6e8ee;
+  --paper: #f8fafc;
+  --surface: #13161e;
+  --raised: #191d27;
+  --well: #0e1117;
+  --text: #e6e8ee;
+  --text-soft: #8f98a8;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --brown: #262b36;
+  --brown-dark: #0b0d12;
+  --ok: #4ade80;
+  --bad: #f87171;
+  --warn: #fbbf24;
+
+  --c-tint: 226 232 240;
+  --c-edge: 148 163 184;
+  --c-accent: 59 130 246;
+  --c-hot: 59 130 246;
+  --c-glow: 96 165 250;
+  --c-deep: 14 17 23;
+  --bg-dialog: #171a23;
+  --bg-pop: #171a23;
+  --bg-pop-2: #12151c;
+  --bg-deep: #0e1117;
+  --bg-2: #191d27;
+  --bg-3: #13161e;
+  --btn-ghost-top: #262b36;
+  --btn-soft-top: #1f2430;
+  --btn-soft-bot: #1f2430;
+  --placeholder: #5d6677;
+  --check-a: #161a22;
+  --check-b: #1c212b;
+  --check-c: #12151c;
+  --link: #60a5fa;
+  --sb-a: #2b3140;
+  --sb-b: #2b3140;
+  --sb-ff: #2b3140;
+  --sb-track: #0b0d12;
+
+  --edge: rgba(148, 163, 184, 0.14);
+  --line: 1px solid var(--edge);
+  --hair: 1px solid rgba(148, 163, 184, 0.08);
+  --radius: 12px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -14px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
+  --outline: none;
+  --outline-sm: none;
+  --side-bg: #0f1218;
+  --body-bg: radial-gradient(1000px 500px at 80% -10%, rgba(59, 130, 246, 0.08), transparent 60%), #0b0d12;
+  --font: "Inter", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+  font-weight: 450;
+}
+
+/* flat buttons: one colour, thin border, no bevel, no lift */
+[data-theme="standard"] button {
+  background: var(--b-bot);
+  text-shadow: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  font-weight: 600;
+  letter-spacing: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+[data-theme="standard"] button:hover:not(:disabled) { transform: none; filter: brightness(1.12); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+[data-theme="standard"] button:active:not(:disabled) { transform: none; filter: brightness(0.95); box-shadow: none; }
+[data-theme="standard"] button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[data-theme="standard"] button.ghost, [data-theme="standard"] button.soft { background: transparent; color: var(--text); border-color: var(--edge); }
+[data-theme="standard"] button.ghost:hover:not(:disabled), [data-theme="standard"] button.soft:hover:not(:disabled) { background: rgba(148, 163, 184, 0.1); filter: none; }
+[data-theme="standard"] button.small { border-radius: 7px; }
+
+[data-theme="standard"] input, [data-theme="standard"] select, [data-theme="standard"] textarea { border-radius: 8px; border-width: 1px; font-weight: 500; }
+[data-theme="standard"] input:focus, [data-theme="standard"] select:focus { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); border-color: var(--accent); }
+[data-theme="standard"] label { font-weight: 500; }
+
+/* headings: plain text instead of the gold pill */
+[data-theme="standard"] .panel h2, [data-theme="standard"] main > section > h2, [data-theme="standard"] .ribbon {
+  padding: 0; background: none; border: 0; border-radius: 0; font-size: 1.05rem; font-weight: 600;
+}
+[data-theme="standard"] main > header h1, [data-theme="standard"] .page-head h1 { font-weight: 650; letter-spacing: -0.01em; text-shadow: none; }
+[data-theme="standard"] .brand { text-shadow: none; font-weight: 650; }
+[data-theme="standard"] .panel, [data-theme="standard"] main > section { border-width: 1px; }
+
+/* the icon tiles are tinted instead of gold */
+[data-theme="standard"] .brand-mark, [data-theme="standard"] .source-ico, [data-theme="standard"] .trig-ico, [data-theme="standard"] .empty-icon {
+  background: rgba(59, 130, 246, 0.14); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.3); box-shadow: none;
+}
+
+/* sidebar */
+[data-theme="standard"] .sidebar { border-right: 1px solid var(--edge); box-shadow: none; }
+[data-theme="standard"] .nav a { border-radius: 8px; font-weight: 500; color: #aab2c0; }
+[data-theme="standard"] .nav a:hover { background: rgba(148, 163, 184, 0.08); transform: none; }
+[data-theme="standard"] .nav a.active { background: rgba(59, 130, 246, 0.12); box-shadow: none; color: #fff; }
+[data-theme="standard"] .nav a.active::before { background: var(--accent); }
+
+/* switches and the rest of the accents follow the blue */
+[data-theme="standard"] .count { border-width: 1px; }
+[data-theme="standard"] .mp-eq i, [data-theme="standard"] .mp-island-bar i, [data-theme="standard"] .mq-bar i { background: var(--accent); }
+[data-theme="standard"] .mp.chip { background: #0e1117; }
+[data-theme="standard"] .task.active::after { background: var(--accent); }
+[data-theme="standard"] ::-webkit-scrollbar-thumb:hover, [data-theme="standard"] ::-webkit-scrollbar-thumb:active { background: #3b4252; background-clip: padding-box; border: 3px solid transparent; }

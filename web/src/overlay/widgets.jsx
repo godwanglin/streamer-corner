@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Gift, HandCoins, Image, ListOrdered, MessageCircle, Rows3, Timer, Trophy, Type } from "lucide-react";
+import { Gift, HandCoins, Image, ListOrdered, MessageCircle, Music2, Rows3, Timer, Trophy, Type } from "lucide-react";
+import { MusicWidget } from "./MusicWidget.jsx";
+import { loadYouTubeApi } from "./youtube.js";
 import { fmtSeconds } from "../components/Dropdown.jsx";
 import { mediaEmbed, resolveYouTube } from "./media.js";
 import { FittedDonation } from "./DonationCard.jsx";
@@ -20,6 +22,7 @@ export const WIDGETS = {
   jail: { label: "Timer kurungan", Icon: Timer, desc: "Sisa waktu kurungan, ikut hitungan di dalam game.", base: { w: 460, h: 130 }, props: {} },
   donate: { label: "Donasi", Icon: HandCoins, desc: "Notifikasi donasi Saweria dan Sociabuzz. Tampilannya diatur di Gaya donasi.", base: { w: 760, h: 220 }, props: { duration: 6 } },
   gifts: { label: "Daftar gift", Icon: ListOrdered, desc: "Daftar gift dan efeknya di game, dari halaman Interaksi gift. Bergantian sendiri kalau tidak muat.", base: { w: 620, h: 520 }, props: { title: "Kirim gift, ubah game!", perPage: 5, pageSec: 8, sort: "cheap", showCoins: true } },
+  music: { label: "Musik (request)", Icon: Music2, desc: "Lagu request penonton lewat !play / !req di komentar live, lengkap dengan antreannya.", base: { w: 720, h: 260 }, props: { showQueue: true, queueCount: 3, notes: true, cover: true } },
   comments: { label: "Suara komentar", Icon: MessageCircle, desc: "Membacakan komentar live TikTok. Suara dan jedanya diatur di panel TTS komentar.", base: { w: 760, h: 140 }, props: { caption: true, captionSec: 6 } },
 };
 
@@ -122,14 +125,17 @@ function giftImage(cat, ev) {
 export function createBus() {
   const subs = new Set();
   let state = null;
+  let music = null; // the last song state, for a widget that mounts later
   return {
     emit: (ev) => {
       if (ev.type === "state") state = ev;
+      if (ev.type === "music") music = ev;
       subs.forEach((fn) => fn(ev));
     },
     on: (fn) => {
       subs.add(fn);
       if (state) fn(state);
+      if (music) fn(music);
       return () => subs.delete(fn);
     },
   };
@@ -308,7 +314,7 @@ export function FeedWidget({ item, bus, preview, catalog }) {
 
 export function ImageWidget({ item, preview }) {
   const { assetId, fit = "contain", opacity = 100, radius = 0 } = item.props;
-  if (!assetId) return preview ? <div className="ov-placeholder">🖼️ Pilih gambar</div> : null;
+  if (!assetId) return preview ? <div className="ov-placeholder"><Image size={20} aria-hidden /> Pilih gambar</div> : null;
   return (
     <img className="ov-image" src={`/api/overlay-assets/${assetId}`} alt=""
       style={{ objectFit: fit, opacity: opacity / 100, borderRadius: radius }} draggable={false} />
@@ -407,36 +413,6 @@ export function JailWidget({ item, bus, preview }) {
 
 
 const SAMPLE_DONATION = { name: "budi.gaming", amount: 50000, message: "Semangat streamingnya!" };
-
-// YouTube's own player API, loaded once per page. A plain autoplay iframe never starts in a
-// browser source that was opened in the background; their player does, the way Sociabuzz plays
-// its media shares.
-let ytApiPromise = null;
-function loadYouTubeApi() {
-  if (!ytApiPromise) {
-    ytApiPromise = new Promise((resolve, reject) => {
-      const prev = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        prev?.();
-        resolve(window.YT);
-      };
-      if (window.YT?.Player) {
-        resolve(window.YT);
-        return;
-      }
-      const tag = document.createElement("script");
-      tag.src = "https://www.youtube.com/iframe_api";
-      tag.onerror = () => {
-        // a blocked or failed load is tried again on the next media share, not cached forever
-        tag.remove();
-        ytApiPromise = null;
-        reject(new Error("youtube api"));
-      };
-      document.head.appendChild(tag);
-    });
-  }
-  return ytApiPromise;
-}
 
 // The video a donor attached. Resolved once per link; a link we can't play shows nothing.
 function MediaShare({ type, url, seconds, start = 0, onFail }) {
@@ -612,6 +588,13 @@ export function DonateWidget({ item, bus, preview }) {
 
   const ev = current || (preview ? { ...SAMPLE_DONATION, key: "sample" } : null);
   useEffect(() => setMediaOk(true), [ev?.key]);
+  // a donor's media share comes first: the requested song pauses until it is over
+  const holdMusic = !preview && Boolean(current?.mediaUrl) && mediaOk;
+  useEffect(() => {
+    if (!holdMusic) return undefined;
+    bus.musicHold?.(true);
+    return () => bus.musicHold?.(false);
+  }, [holdMusic, current?.key, bus]);
   if (!ev) return null;
   const hasMedia = Boolean(ev.mediaUrl) && mediaOk;
   const mode = hasMedia ? style.media : style.text;
@@ -829,7 +812,7 @@ export function GiftListWidget({ item, preview, catalog }) {
   );
 }
 
-const RENDER = { gifts: GiftListWidget, alert: AlertWidget, feed: FeedWidget, image: ImageWidget, text: TextWidget, win: WinWidget, jail: JailWidget, donate: DonateWidget, comments: CommentWidget };
+const RENDER = { gifts: GiftListWidget, alert: AlertWidget, feed: FeedWidget, image: ImageWidget, text: TextWidget, win: WinWidget, jail: JailWidget, donate: DonateWidget, comments: CommentWidget, music: MusicWidget };
 
 export function Widget(props) {
   const C = RENDER[props.item.type];

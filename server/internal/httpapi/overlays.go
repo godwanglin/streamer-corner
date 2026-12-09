@@ -39,7 +39,7 @@ var (
 	reToken   = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 	// widget types the overlay page knows how to draw
-	itemTypes = map[string]bool{"alert": true, "feed": true, "image": true, "text": true, "win": true, "jail": true, "donate": true, "comments": true, "gifts": true}
+	itemTypes = map[string]bool{"alert": true, "feed": true, "image": true, "text": true, "win": true, "jail": true, "donate": true, "comments": true, "gifts": true, "music": true}
 
 	// browser-safe raster images only (no SVG: it can carry script)
 	assetTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
@@ -510,6 +510,9 @@ func (a *API) publicOverlay(w http.ResponseWriter, r *http.Request) {
 	if state, ok := a.states.Load(o.AccountID); ok {
 		out["state"] = state // the last numbers the game reported, so a page shows them at once
 	}
+	if a.music != nil && overlayHasType(o.Items, "music") {
+		out["music"] = a.music.state(o.AccountID, false) // the song playing now, so a reloaded page carries on
+	}
 	if overlayHasType(o.Items, "gifts") {
 		out["giftList"] = a.giftList(o.AccountID)
 	}
@@ -594,6 +597,9 @@ func (a *API) overlayPoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.noteCommentOverlay(o)
+	if r.URL.Query().Get("editor") != "1" { // the editor preview plays no music
+		a.noteMusicOverlay(o)
+	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(overlayHold + 15*time.Second))
 	events, cursor, ok := a.hub.Poll(o.AccountID, o.ID, after, overlayHold, r.Context().Done())
 	if !ok {

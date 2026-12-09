@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Gift, Plus } from "lucide-react";
 import { api } from "../api.js";
 import { RobloxBadge, useStreamerStatus } from "../useStatus.jsx";
 import { ActionSelect, GiftSelect, ParamInput } from "../components/Dropdown.jsx";
+import LiveTriggers from "./LiveTriggers.jsx";
 
 const dots = (n) => n.toLocaleString("id-ID");
 
@@ -80,7 +82,7 @@ export default function Interactions() {
     <>
       <header>
         <h1>Interaksi gift</h1>
-        <p>Atur gift TikTok mana memicu efek apa di game. Gift yang tidak diatur memakai aturan bawaan game.</p>
+        <p>Atur gift TikTok mana memicu efek apa di game, juga follow, share, tap-tap, dan interaksi live lainnya. Gift yang tidak diatur memakai aturan bawaan game.</p>
         <div className="presence-row"><RobloxBadge status={presence} /></div>
       </header>
 
@@ -88,10 +90,10 @@ export default function Interactions() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>🎁 Aturan gift <span className="count">{rules.length}</span></h2>
+          <h2><Gift size={18} aria-hidden /> Aturan gift <span className="count">{rules.length}</span></h2>
           {!draft && (
             <button className="add-btn" onClick={startAdd} disabled={catalog.length === 0}>
-              <span aria-hidden>＋</span> Tambah interaksi
+              <Plus size={16} aria-hidden /> Tambah interaksi
             </button>
           )}
         </div>
@@ -103,7 +105,7 @@ export default function Interactions() {
               <GiftSelect gifts={catalog} taken={taken} value={draft.gift}
                 onChange={(gift) => setDraft({ ...draft, gift })} />
             </div>
-            <span className="composer-arrow" aria-hidden>→</span>
+            <span className="composer-arrow" aria-hidden><ArrowRight size={18} /></span>
             <div className="composer-field">
               <span className="field-label">Maka di game</span>
               <div className="effect-col">
@@ -125,7 +127,7 @@ export default function Interactions() {
 
         {rules.length === 0 && !draft && (
           <div className="empty-state">
-            <div className="empty-icon" aria-hidden>🎁</div>
+            <div className="empty-icon" aria-hidden><Gift size={34} /></div>
             <b>Belum ada interaksi</b>
             <span className="dim">Klik “Tambah interaksi” lalu pilih gift dan efeknya.</span>
           </div>
@@ -141,7 +143,7 @@ export default function Interactions() {
                   <b>{rule.giftName}</b>
                   <span className="dim">{gift ? `${dots(gift.coins)} koin` : "gift lama"}</span>
                 </div>
-                <span className="arrow" aria-hidden>→</span>
+                <span className="arrow" aria-hidden><ArrowRight size={16} /></span>
                 <div className="effect-col">
                   <ActionSelect compact actions={actions} value={rule.action} onChange={(a) => setAction(rule.giftId, a)} />
                   {actionOf(rule.action)?.param && (
@@ -171,6 +173,8 @@ export default function Interactions() {
           </div>
         )}
       </section>
+
+      {actions.length > 0 && <LiveTriggers actions={actions} online={online} />}
     </>
   );
 }

@@ -33,6 +33,8 @@ type API struct {
 	ably     *sociabuzzAbly // Sociabuzz media shares, listened to per account
 	live     *liveHub       // TikTok LIVE comments, gifts and likes for the panel
 	comments *commentReader // picks comments to read aloud on the overlays
+	music    *musicBox      // song requests from the live chat
+	triggers *triggerEngine // follows, shares, taps, ... run game actions
 	// ElevenLabs refused the key until this time (unix nanos); comments use the free voice meanwhile
 	elevenDownUntil atomic.Int64
 	mux             *http.ServeMux
@@ -55,6 +57,8 @@ func New(cfg config.Config, s *store.Store, b *bridge.Bridge) *API {
 	}
 	go a.ttsJanitor()
 	a.startGiftForwarding()
+	a.startLiveTriggers()
+	a.startMusic()
 	a.startCommentTTS()
 	a.ably = a.ablyWatcher()
 	a.routes()
@@ -88,7 +92,11 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/catalog", a.requireAccount(a.catalog))
 	a.mux.HandleFunc("GET /api/streamer/settings", a.requireAccount(a.streamerSettings))
 	a.mux.HandleFunc("PUT /api/streamer/settings", a.requireAccount(a.saveStreamerSettings))
+	a.mux.HandleFunc("PUT /api/streamer/settings/donations", a.requireAccount(a.saveDonationSettings))
 	a.mux.HandleFunc("GET /api/streamer/interactions", a.requireAccount(a.interactions))
+	a.mux.HandleFunc("GET /api/streamer/live-triggers", a.requireAccount(a.liveTriggersGet))
+	a.mux.HandleFunc("PUT /api/streamer/live-triggers", a.requireAccount(a.liveTriggersSave))
+	a.mux.HandleFunc("POST /api/streamer/live-triggers/test", a.requireAccount(a.liveTriggersTest))
 	a.mux.HandleFunc("PUT /api/streamer/interactions", a.requireAccount(a.saveInteractions))
 	a.mux.HandleFunc("POST /api/streamer/test-gift", a.requireAccount(a.streamerTestGift))
 	a.mux.HandleFunc("GET /api/streamer/status", a.requireAccount(a.streamerStatus))
@@ -96,6 +104,11 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/streamer/tts/comments", a.requireAccount(a.commentTTSGet))
 	a.mux.HandleFunc("PUT /api/streamer/tts/comments", a.requireAccount(a.commentTTSSave))
 	a.mux.HandleFunc("POST /api/streamer/tts/comments/test", a.requireAccount(a.commentTTSTest))
+	a.mux.HandleFunc("GET /api/streamer/music", a.requireAccount(a.musicGet))
+	a.mux.HandleFunc("PUT /api/streamer/music", a.requireAccount(a.musicSave))
+	a.mux.HandleFunc("POST /api/streamer/music/control", a.requireAccount(a.musicControl))
+	a.mux.HandleFunc("POST /api/streamer/music/request", a.requireAccount(a.musicRequest))
+	a.mux.HandleFunc("POST /api/streamer/music/event", a.requireAccount(a.musicPlayerEvent))
 
 	a.mux.HandleFunc("GET /api/streamer/overlays", a.requireAccount(a.listOverlays))
 	a.mux.HandleFunc("POST /api/streamer/overlays", a.requireAccount(a.createOverlay))
@@ -119,6 +132,7 @@ func (a *API) routes() {
 	// public: what TikTok LIVE Studio / OBS loads (the token in the URL is the key)
 	a.mux.HandleFunc("GET /api/overlay/{token}", a.publicOverlay)
 	a.mux.HandleFunc("GET /api/overlay/{token}/poll", a.overlayPoll)
+	a.mux.HandleFunc("POST /api/overlay/{token}/music", a.overlayMusicEvent)
 	a.mux.HandleFunc("GET /api/overlay-assets/{id}", a.serveAsset)
 	a.mux.HandleFunc("GET /api/tts/{id}", a.serveTTS)
 
@@ -178,6 +192,8 @@ type webhookBody struct {
 	Gift     string `json:"gift"`
 	Coins    int    `json:"coins"`
 	Amount   int    `json:"amount"`
+	// set by a live trigger (follow, share, ...): its own action instead of a gift rule
+	preset *store.Interaction
 }
 
 func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
@@ -251,7 +267,9 @@ func (a *API) queueGift(in webhookBody, accountID int64, onlyInGame bool) (trxID
 	var rule store.Interaction
 	if accountID != 0 {
 		var err error
-		if rule, _, err = a.store.RuleFor(accountID, in.GiftID, in.Gift); err != nil {
+		if in.preset != nil {
+			rule = *in.preset
+		} else if rule, _, err = a.store.RuleFor(accountID, in.GiftID, in.Gift); err != nil {
 			log.Printf("rule lookup: %v", err)
 		}
 	}

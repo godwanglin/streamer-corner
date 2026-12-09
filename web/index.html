@@ -5,12 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;450;500;600;650;700&display=swap" rel="stylesheet" />
     <meta name="theme-color" content="#2b190d" />
     <title>Blox Vacuum — Panel Gift</title>
     <script>
       // overlay pages are browser sources: transparent from the very first frame
       if (location.pathname.startsWith("/overlay/")) document.documentElement.className = "overlay-mode";
+      // the panel's theme (theme.js), set before the first paint so it never flashes the other one
+      else try { var t = localStorage.getItem("bv.theme"); if (t === "standard") document.documentElement.dataset.theme = t; } catch (e) {}
     </script>
     <style>html.overlay-mode, html.overlay-mode body { background: transparent !important; }</style>
   </head>

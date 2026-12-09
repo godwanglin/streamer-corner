@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Clapperboard, Coins, MessageCircle, Ruler, Sparkles, Square, Tag, User, Play } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import AssetLibrary from "../overlay/AssetLibrary.jsx";
@@ -7,16 +8,16 @@ import { ttsNote } from "../overlay/testTools.jsx";
 import { ANIM_IN, ANIM_OUT, FONTS, TEMPLATES, WEIGHTS, loadFont, newStyleId, normalizeStyle } from "../overlay/donationStyle.js";
 
 const MODES = [
-  ["text", "💬 Teks biasa", "Tampilan saat donasi hanya berisi nama, nominal, dan pesan."],
-  ["media", "🎬 Dengan media share", "Tampilan saat donatur ikut mengirim video (YouTube, TikTok, dan lainnya)."],
+  ["text", "Teks biasa", "Tampilan saat donasi hanya berisi nama, nominal, dan pesan."],
+  ["media", "Dengan media share", "Tampilan saat donatur ikut mengirim video (YouTube, TikTok, dan lainnya)."],
 ];
 
 // ------------------------------------------------------------------ small controls
 
-function Section({ icon, title, children, open = false }) {
+function Section({ icon: Icon, title, children, open = false }) {
   return (
     <details className="ds-section" open={open}>
-      <summary><span aria-hidden>{icon}</span> {title}</summary>
+      <summary><Icon size={17} aria-hidden /> {title}</summary>
       <div className="ds-body">{children}</div>
     </details>
   );
@@ -297,7 +298,7 @@ export default function DonationStyleEditor() {
       <>
         <header><h1>Gaya donasi</h1></header>
         <p className="note">{error}</p>
-        <Link to="/streamers/overlays">← Kembali ke Overlay</Link>
+        <Link to="/streamers/overlays?tab=donasi"><ArrowLeft size={16} aria-hidden /> Kembali ke Gaya Donasi</Link>
       </>
     );
   }
@@ -310,7 +311,7 @@ export default function DonationStyleEditor() {
   return (
     <div className="ds-page">
       <div className="editor-head">
-        <Link to="/streamers/overlays" className="back" onClick={(e) => dirty && !window.confirm("Perubahan belum disimpan. Tetap keluar?") && e.preventDefault()}>← Overlay</Link>
+        <Link to="/streamers/overlays?tab=donasi" className="back" onClick={(e) => dirty && !window.confirm("Perubahan belum disimpan. Tetap keluar?") && e.preventDefault()}><ArrowLeft size={16} aria-hidden /> Gaya Donasi</Link>
         <input className="editor-name" maxLength={40} value={style.name} aria-label="Nama gaya" placeholder="Nama gaya"
           onChange={(e) => setStyle({ ...style, name: e.target.value })} />
         <span className="grow" />
@@ -320,8 +321,8 @@ export default function DonationStyleEditor() {
       {msg.text && <p className={msg.ok ? "ok-text ds-msg" : "note ds-msg"}>{msg.text}</p>}
 
       <div className="ds-modes" role="tablist">
-        {MODES.map(([v, l]) => (
-          <button key={v} role="tab" aria-selected={mode === v} className={"ds-mode" + (mode === v ? " on" : "")} onClick={() => { setMode(v); replay(); }}>{l}</button>
+        {MODES.map(([v, l], i) => (
+          <button key={v} role="tab" aria-selected={mode === v} className={"ds-mode" + (mode === v ? " on" : "")} onClick={() => { setMode(v); replay(); }}>{i ? <Clapperboard size={16} aria-hidden /> : <MessageCircle size={16} aria-hidden />} {l}</button>
         ))}
       </div>
       <p className="ds-mode-info">{modeInfo[2]} Setiap tampilan diatur terpisah.</p>
@@ -332,7 +333,7 @@ export default function DonationStyleEditor() {
             Samakan dengan tampilan “{mode === "text" ? "Dengan media share" : "Teks biasa"}”
           </button>
 
-          <Section icon="📐" title="Ukuran & susunan" open>
+          <Section icon={Ruler} title="Ukuran & susunan" open>
             <Slider label="Lebar kartu" value={m.w} min={200} max={1920} onChange={(v) => set("w", v)} />
             <Slider label="Tinggi kartu" value={m.h} min={80} max={1920} onChange={(v) => set("h", v)} />
             <p className="ds-hint">Ukuran dalam piksel layar 1920×1080. Di overlay, kartu mengecil sendiri agar muat di kotak widget.</p>
@@ -345,7 +346,7 @@ export default function DonationStyleEditor() {
           </Section>
 
           {mode === "media" && (
-            <Section icon="🎬" title="Video media share" open>
+            <Section icon={Clapperboard} title="Video media share" open>
               <Choice label="Letak video" value={m.media.pos} onChange={(v) => set("media.pos", v)} options={[["top", "Di atas"], ["bottom", "Di bawah"]]} />
               <Slider label="Tinggi video" value={m.media.size} min={20} max={90} suffix="% kartu" onChange={(v) => set("media.size", v)} />
               <Slider label="Sudut bulat" value={m.media.radius} min={0} max={200} onChange={(v) => set("media.radius", v)} />
@@ -354,7 +355,7 @@ export default function DonationStyleEditor() {
             </Section>
           )}
 
-          <Section icon="🟩" title="Gaya kartu">
+          <Section icon={Square} title="Gaya kartu">
             <Choice label="Latar" value={card.bg} onChange={(v) => set("card.bg", v)} options={[["none", "Tanpa"], ["solid", "Satu warna"], ["gradient", "Gradasi"]]} />
             {card.bg !== "none" && (
               <>
@@ -376,7 +377,7 @@ export default function DonationStyleEditor() {
             {card.shadow !== "none" && <Color label="Warna bayangan" value={card.shadowColor} onChange={(v) => set("card.shadowColor", v)} />}
           </Section>
 
-          <Section icon="🏷️" title="Lencana (ikon)">
+          <Section icon={Tag} title="Lencana (ikon)">
             <Check label="Tampilkan lencana" checked={m.badge.show} onChange={(v) => set("badge.show", v)} />
             {m.badge.show && (
               <>
@@ -415,21 +416,21 @@ export default function DonationStyleEditor() {
             )}
           </Section>
 
-          <Section icon="👤" title="Nama pengirim">
+          <Section icon={User} title="Nama pengirim">
             <TextElement el={m.name} set={sub("name")} hint="Contoh: “{nama} baru saja donasi”." />
           </Section>
-          <Section icon="💰" title="Nominal">
+          <Section icon={Coins} title="Nominal">
             <TextElement el={m.amount} set={sub("amount")} hint="{nominal} jadi “Rp50.000”, {angka} jadi “50.000”." />
           </Section>
-          <Section icon="💬" title="Pesan">
+          <Section icon={MessageCircle} title="Pesan">
             <TextElement el={m.message} set={sub("message")} hint="Kalau donatur tidak menulis pesan, bagian ini otomatis disembunyikan." />
           </Section>
 
-          <Section icon="✨" title="Animasi">
+          <Section icon={Sparkles} title="Animasi">
             <Pick label="Saat muncul" value={m.anim.in} options={ANIM_IN} onChange={(v) => { set("anim.in", v); replay(); }} />
             <Pick label="Saat hilang" value={m.anim.out} options={ANIM_OUT} onChange={(v) => set("anim.out", v)} />
             <div className="row">
-              <button type="button" className="small" onClick={replay}>▶ Lihat animasi muncul</button>
+              <button type="button" className="small" onClick={replay}><Play size={14} aria-hidden /> Lihat animasi muncul</button>
               <button type="button" className="small ghost" onClick={playOut}>Lihat animasi hilang</button>
             </div>
           </Section>

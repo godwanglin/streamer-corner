@@ -15,6 +15,7 @@ const OverlayEditor = lazy(() => import("./pages/OverlayEditor.jsx"));
 const DonationStyleEditor = lazy(() => import("./pages/DonationStyleEditor.jsx"));
 const OverlayPage = lazy(() => import("./overlay/OverlayPage.jsx"));
 import "./index.css";
+import "./theme-standard.css";
 
 function Home() {
   const { me } = useAuth();

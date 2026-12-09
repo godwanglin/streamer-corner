@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../api.js";
@@ -74,7 +75,7 @@ export function MediaTestDialog({ onSend, onClose }) {
     }
     onSend(url);
   };
-  return (
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="modal" role="dialog" aria-modal="true" aria-labelledby="mt-title" onSubmit={send}>
         <header className="modal-head">
@@ -91,6 +92,7 @@ export function MediaTestDialog({ onSend, onClose }) {
           <button type="button" className="ghost" onClick={() => setLink(SAMPLE_MEDIA)}>Pakai video contoh</button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Eye, Gamepad2, Gem, Gift, Heart, MessageCircle, Share2, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const KEEP = 200; // per column, newest first
@@ -180,19 +181,19 @@ export default function Live() {
           )}
         </div>
         <div className="lv-stats">
-          <div><span>👀 Penonton</span><b>{fmt(snap?.viewers)}</b></div>
-          <div><span>❤️ Like</span><b>{fmt(snap?.likes)}</b></div>
-          <div><span>🎁 Gift</span><b>{fmt(snap?.gifts)}</b></div>
-          <div><span>💎 Diamond</span><b>{fmt(snap?.diamonds)}</b></div>
-          <div><span>💬 Komentar</span><b>{fmt(snap?.comments)}</b></div>
-          <div title="Gift yang diteruskan ke game untuk memicu interaksi"><span>🎮 Ke game</span><b>{fmt(snap?.sent)}</b></div>
+          <div><span><Eye size={14} aria-hidden /> Penonton</span><b>{fmt(snap?.viewers)}</b></div>
+          <div><span><Heart size={14} aria-hidden /> Like</span><b>{fmt(snap?.likes)}</b></div>
+          <div><span><Gift size={14} aria-hidden /> Gift</span><b>{fmt(snap?.gifts)}</b></div>
+          <div><span><Gem size={14} aria-hidden /> Diamond</span><b>{fmt(snap?.diamonds)}</b></div>
+          <div><span><MessageCircle size={14} aria-hidden /> Komentar</span><b>{fmt(snap?.comments)}</b></div>
+          <div title="Gift yang diteruskan ke game untuk memicu interaksi"><span><Gamepad2 size={14} aria-hidden /> Ke game</span><b>{fmt(snap?.sent)}</b></div>
           {snap?.since > 0 && snap.state === "live" && <Elapsed since={snap.since} />}
         </div>
         <p className="dim lv-note">Angka gift, diamond, dan komentar dihitung sejak halaman ini mulai membaca live. Like memakai total dari TikTok. Gift diteruskan ke game hanya saat akun Roblox kamu sedang di server game, dan pembaca live otomatis menyala begitu kamu masuk game.</p>
       </section>
 
       <div className="lv-grid">
-        <Column title="💬 Komentar" count={lists.chat.length} empty={!chats.length && (q ? "Tidak ada yang cocok." : "Belum ada komentar.")}>
+        <Column title={<><MessageCircle size={18} aria-hidden /> Komentar</>} count={lists.chat.length} empty={!chats.length && (q ? "Tidak ada yang cocok." : "Belum ada komentar.")}>
           <div className="lv-tools">
             <input value={filter} placeholder="Cari nama atau kata…" onChange={(e) => setFilter(e.target.value)} />
             <label className="toggle small"><input type="checkbox" checked={showSocial} onChange={(e) => setShowSocial(e.target.checked)} /><span>Follow & share</span></label>
@@ -207,14 +208,14 @@ export default function Live() {
             ) : (
               <div key={e.id} className="lv-row lv-social">
                 <Avatar src={e.avatar} name={e.name} />
-                <div className="lv-body"><Who e={e} /><p className="lv-text">{e.type === "follow" ? "➕ mulai follow" : "🔗 membagikan live"}</p></div>
+                <div className="lv-body"><Who e={e} /><p className="lv-text">{e.type === "follow" ? <><UserPlus size={14} aria-hidden /> mulai follow</> : <><Share2 size={14} aria-hidden /> membagikan live</>}</p></div>
                 <time>{time(e.at)}</time>
               </div>
             ),
           )}
         </Column>
 
-        <Column title="🎁 Gift" count={snap?.gifts ?? 0} empty={!lists.gift.length && "Belum ada gift."}>
+        <Column title={<><Gift size={18} aria-hidden /> Gift</>} count={snap?.gifts ?? 0} empty={!lists.gift.length && "Belum ada gift."}>
           {lists.gift.map((e) => (
             // remounting on every new count replays the flash, so a running combo is visible;
             // the catch-up batch after opening the page does not flash
@@ -229,14 +230,14 @@ export default function Live() {
                 </p>
               </div>
               <div className="lv-side">
-                {e.diamonds > 0 && <span className="lv-dia">💎 {fmt(e.diamonds * e.count)}</span>}
+                {e.diamonds > 0 && <span className="lv-dia"><Gem size={13} aria-hidden /> {fmt(e.diamonds * e.count)}</span>}
                 <time>{time(e.at)}</time>
               </div>
             </div>
           ))}
         </Column>
 
-        <Column title="❤️ Tap-tap layar" count={snap?.likes ?? 0} empty={!lists.like.length && "Belum ada yang tap-tap."}>
+        <Column title={<><Heart size={18} aria-hidden /> Tap-tap layar</>} count={snap?.likes ?? 0} empty={!lists.like.length && "Belum ada yang tap-tap."}>
           {top.length > 0 && (
             <div className="lv-top">
               <b>Paling rajin tap</b>

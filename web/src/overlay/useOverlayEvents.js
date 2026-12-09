@@ -15,7 +15,10 @@ const sleep = (ms, signal) =>
 // (Cloudflare quick tunnels buffer SSE until it ends). 404 = the link is no longer valid.
 // handlers: { onGift, onDonation, onLayout, onState, onRevoked }. onState carries the game's numbers
 // (wins, target, jail end time) whenever the game server reports a change.
-export function useOverlayEvents(token, handlers) {
+// opts.editor: the panel's editor preview, which never plays sound, so it must not count as an
+// open overlay for the song requests (or the panel's mini player would go quiet).
+export function useOverlayEvents(token, handlers, opts = {}) {
+  const editor = Boolean(opts.editor);
   const ref = useRef(handlers);
   ref.current = handlers;
 
@@ -29,7 +32,7 @@ export function useOverlayEvents(token, handlers) {
       let backoff = 1000;
       while (!signal.aborted) {
         try {
-          const q = cursor === null ? "" : `?after=${cursor}`;
+          const q = (cursor === null ? "" : `?after=${cursor}`) + (editor ? (cursor === null ? "?" : "&") + "editor=1" : "");
           // a request a proxy silently dropped would otherwise hang forever: give up after 45 s
           const req = new AbortController();
           const onAbort = () => req.abort();
@@ -55,6 +58,8 @@ export function useOverlayEvents(token, handlers) {
             else if (msg.type === "donation" && msg.data) ref.current.onDonation?.(msg.data);
             else if (msg.type === "comment" && msg.data) ref.current.onComment?.(msg.data);
             else if (msg.type === "state" && msg.data) ref.current.onState?.(msg.data);
+            else if (msg.type === "music" && msg.data) ref.current.onMusic?.(msg.data);
+            else if (msg.type === "musicNote" && msg.data) ref.current.onMusicNote?.(msg.data);
             else if (msg.type === "layout") ref.current.onLayout?.();
             else if (msg.type === "revoked") {
               ref.current.onRevoked?.();
@@ -70,5 +75,5 @@ export function useOverlayEvents(token, handlers) {
     })();
 
     return () => ctrl.abort();
-  }, [token]);
+  }, [token, editor]);
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Headphones, MessageCircle, Play } from "lucide-react";
 import { api } from "../api.js";
 
 const CHIPS = [["{nama}", "nama"], ["{pesan}", "pesan"]];
@@ -47,7 +48,7 @@ export default function CommentTtsPanel() {
     return () => window.speechSynthesis?.cancel();
   }, []);
 
-  if (!set) return <section className="panel"><h2>💬 TTS komentar</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
+  if (!set) return <section className="panel"><h2><MessageCircle size={18} aria-hidden /> TTS komentar</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
 
   const patch = (p) => setSet((s) => ({ ...s, ...p }));
   const dirty = JSON.stringify(set) !== savedKey;
@@ -100,7 +101,7 @@ export default function CommentTtsPanel() {
 
   return (
     <section className="panel">
-      <h2>💬 TTS komentar</h2>
+      <h2><MessageCircle size={18} aria-hidden /> TTS komentar</h2>
       {!data.liveReady && <p className="note">Pembaca live TikTok belum siap di server, jadi komentar belum bisa dibaca.</p>}
       <div className="tts-grid">
         <div className="tts-col">
@@ -141,7 +142,8 @@ export default function CommentTtsPanel() {
             <p className="dim tts-hint">Emoji, link, dan kata kasar (daftar dari TTS donasi) dilewati. Angka dibaca dalam bahasa Indonesia.</p>
           </div>
 
-          <Range label="Jeda antar komentar" value={set.gap} min={3} max={60} suffix=" detik" onChange={(v) => patch({ gap: v })} />
+          <Range label="Jeda antar komentar" value={set.gap} min={0} max={60} suffix=" detik" onChange={(v) => patch({ gap: v })} />
+            {set.gap === 0 && <p className="dim tts-hint">Tanpa jeda: komentar dibacakan bergantian begitu yang sebelumnya selesai. Saat chat ramai hanya 3 komentar terbaru yang ditunggu, sisanya dilewati.{set.engine === "elevenlabs" ? " Kuota ElevenLabs per jam lebih cepat habis." : ""}</p>}
           <Range label="Penonton yang sama dibaca lagi setelah" value={set.perUser} min={0} max={600} step={10} suffix=" detik" onChange={(v) => patch({ perUser: v })} />
         </div>
 
@@ -164,10 +166,10 @@ export default function CommentTtsPanel() {
           </label>
 
           <div className="tts-box">
-            <b>🎧 Coba</b>
+            <b><Headphones size={16} aria-hidden /> Coba</b>
             <p className="dim tts-hint">Donasi selalu didahulukan: saat donasi dibacakan, komentar menunggu.</p>
             <div className="row">
-              {!eleven && <button type="button" className="ghost" onClick={listenHere}>▶ Dengarkan di sini</button>}
+              {!eleven && <button type="button" className="ghost" onClick={listenHere}><Play size={15} aria-hidden /> Dengarkan di sini</button>}
               <button type="button" onClick={test} disabled={busy === "test"}>{busy === "test" ? "Mengirim…" : "Tes di overlay"}</button>
             </div>
           </div>

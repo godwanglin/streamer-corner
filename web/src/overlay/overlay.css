@@ -225,3 +225,47 @@ html.overlay-mode, html.overlay-mode body { background: transparent !important; 
 .ov-glist-dots i { width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; background: rgba(255, 243, 220, 0.45); border: calc(2 * var(--u)) solid #1c1008; }
 .ov-glist-dots i.on { background: #ffd630; }
 @keyframes ov-glist-in { from { opacity: 0; transform: translateY(calc(10 * var(--u))); } to { opacity: 1; transform: none; } }
+
+/* Musik (request) */
+.ov-music { --u: calc(var(--s, 1) * 1px); position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; gap: calc(10 * var(--u)); color: #fff; font-family: "Fredoka", "Segoe UI", sans-serif; }
+.ov-music svg { width: 1em; height: 1em; flex: none; }
+.ov-music-card { display: flex; align-items: center; gap: calc(16 * var(--u)); padding: calc(14 * var(--u)); border-radius: calc(22 * var(--u));
+  background: linear-gradient(rgba(74, 44, 24, 0.94), rgba(46, 27, 14, 0.94)); border: calc(4 * var(--u)) solid #1c1008; box-shadow: 0 calc(5 * var(--u)) 0 #1c1008; animation: ov-slide 0.35s ease-out both; }
+.ov-music-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+.ov-music-label { display: inline-flex; align-items: center; gap: calc(6 * var(--u)); font-size: calc(18 * var(--u)); font-weight: 700; color: #ffd630; text-transform: uppercase; letter-spacing: 0.06em; }
+.ov-music-title { font-size: calc(30 * var(--u)); font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 calc(2 * var(--u)) 0 #1c1008; }
+.ov-music-meta { font-size: calc(19 * var(--u)); color: rgba(255, 243, 220, 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-music-bar { height: calc(10 * var(--u)); margin-top: calc(4 * var(--u)); border-radius: 999px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
+.ov-music-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ffd77a, #f4b247); transition: width 0.5s linear; }
+.ov-music-time { font-size: calc(16 * var(--u)); color: rgba(255, 243, 220, 0.7); font-variant-numeric: tabular-nums; }
+.ov-music-queue { list-style: none; margin: 0; padding: calc(8 * var(--u)) calc(14 * var(--u)); display: flex; flex-direction: column; gap: calc(4 * var(--u)); border-radius: calc(16 * var(--u)); background: rgba(28, 16, 8, 0.82); }
+.ov-music-queue li { display: flex; gap: calc(10 * var(--u)); font-size: calc(19 * var(--u)); min-width: 0; animation: ov-slide 0.3s ease-out both; }
+.ov-music-queue li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-music-queue li em { flex: none; font-style: normal; color: #ffd630; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-music-queue .ov-music-qhead { align-items: center; gap: calc(6 * var(--u)); font-size: calc(15 * var(--u)); font-weight: 700; color: rgba(255, 243, 220, 0.65); text-transform: uppercase; letter-spacing: 0.06em; }
+.ov-music-note { display: flex; align-items: center; gap: calc(8 * var(--u)); align-self: flex-start; max-width: 100%; padding: calc(6 * var(--u)) calc(14 * var(--u)); border-radius: 999px; font-size: calc(19 * var(--u));
+  background: rgba(28, 16, 8, 0.9); border: calc(3 * var(--u)) solid #1c1008; animation: ov-slide 0.3s ease-out both; }
+.ov-music-note span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-music-note b { color: #ffd630; }
+.ov-music-note.ok svg { color: #7fe08a; }
+.ov-music-note.bad svg { color: #ff8a7a; }
+
+/* cover: dimmed thumbnail with a coloured beat on top */
+.ov-music-cover { position: relative; width: calc(150 * var(--u)); height: calc(112 * var(--u)); flex: none; overflow: hidden; display: grid; place-items: center;
+  border-radius: calc(14 * var(--u)); border: calc(3 * var(--u)) solid #1c1008; background: #2a1709; }
+.ov-music-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(0.42) saturate(0.85); transition: filter 0.4s ease; }
+.ov-music-cover.paused img { filter: brightness(0.3) saturate(0.4); }
+.ov-music-cover::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 60%, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.45) 100%); }
+.ov-music-noimg { position: absolute; font-size: calc(40 * var(--u)); color: rgba(255, 214, 48, 0.35); }
+.ov-music-eq { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: calc(5 * var(--u)); height: calc(46 * var(--u)); }
+.ov-music-eq i { width: calc(8 * var(--u)); height: calc(8 * var(--u)); border-radius: calc(4 * var(--u));
+  background: linear-gradient(to top, #ff8a3d, #ffd630 55%, #fff3a8); box-shadow: 0 0 calc(10 * var(--u)) rgba(255, 200, 60, 0.6); transition: height 0.4s ease; }
+.ov-music-cover.playing .ov-music-eq i { animation: ov-eq 0.9s ease-in-out infinite; }
+.ov-music-cover.playing .ov-music-eq i:nth-child(2) { animation-duration: 0.75s; animation-delay: -0.35s; }
+.ov-music-cover.playing .ov-music-eq i:nth-child(3) { animation-duration: 1.05s; animation-delay: -0.6s; }
+.ov-music-cover.playing .ov-music-eq i:nth-child(4) { animation-duration: 0.8s; animation-delay: -0.15s; }
+.ov-music-cover.playing .ov-music-eq i:nth-child(5) { animation-duration: 0.95s; animation-delay: -0.45s; }
+.ov-music-cover.paused .ov-music-eq i { opacity: 0.55; box-shadow: none; }
+@keyframes ov-eq { 0%, 100% { height: calc(8 * var(--u)); } 50% { height: calc(46 * var(--u)); } }
+/* a song from a Spotify link: a small green tag next to "Sedang diputar" */
+.ov-music-spot { margin-left: calc(8 * var(--u)); padding: calc(2 * var(--u)) calc(9 * var(--u)); border-radius: 999px; font-style: normal; font-size: calc(13 * var(--u)); font-weight: 800; letter-spacing: 0.04em; color: #0b0b0b; background: #1ed760; }

@@ -1,9 +1,12 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { HandCoins, Image as ImageIcon, Monitor, Plus, Volume2, X, Music2 } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import AssetLibrary from "../overlay/AssetLibrary.jsx";
 import TtsPanel from "./TtsPanel.jsx";
 import CommentTtsPanel from "./CommentTtsPanel.jsx";
+import MusicPanel from "./MusicPanel.jsx";
 import { CANVAS, TypeIcon, templateItems } from "../overlay/widgets.jsx";
 import { FittedDonation } from "../overlay/DonationCard.jsx";
 import { TEMPLATES, newStyleId, normalizeStyle } from "../overlay/donationStyle.js";
@@ -25,12 +28,12 @@ function TemplatePicker({ onPick, onClose }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="tpl-modal" role="dialog" aria-modal="true" aria-labelledby="tpl-title">
         <div className="modal-head">
           <h2 id="tpl-title">Pilih template gaya donasi</h2>
-          <button type="button" className="icon-plain" aria-label="Tutup" onClick={onClose}>✕</button>
+          <button type="button" className="icon-plain" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
         </div>
         <p className="tpl-lead">Pilih yang paling mirip dengan keinginanmu. Semua bagiannya bisa diubah lagi: ukuran, warna, font, dan tampilan saat ada media share.</p>
         <div className="tpl-grid">
@@ -43,11 +46,12 @@ function TemplatePicker({ onPick, onClose }) {
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-function DonationStyles() {
+export function DonationStyles() {
   const [list, setList] = useState(null);
   const [picking, setPicking] = useState(false);
   const [msg, setMsg] = useState({ text: "", ok: true });
@@ -76,14 +80,14 @@ function DonationStyles() {
 
   return (
     <section className="panel">
-      <h2>💸 Gaya donasi <span className="count">{list?.length ?? 0}</span></h2>
+      <h2><HandCoins size={18} aria-hidden /> Gaya donasi <span className="count">{list?.length ?? 0}</span></h2>
       <div className="panel-head">
         <p className="ds-intro">Atur tampilan notifikasi donasi Saweria dan Sociabuzz: ukuran, warna, font, dan gaya kartu. Tampilan untuk donasi teks biasa dan donasi dengan media share diatur terpisah.</p>
-        <button className="add-btn" disabled={full} onClick={() => setPicking(true)}><span aria-hidden>＋</span> Buat gaya</button>
+        <button className="add-btn" disabled={full} onClick={() => setPicking(true)}><Plus size={16} aria-hidden /> Buat gaya</button>
       </div>
       {list && list.length === 0 && (
         <div className="empty-state">
-          <div className="empty-icon" aria-hidden>💸</div>
+          <div className="empty-icon" aria-hidden><HandCoins size={34} /></div>
           <b>Belum ada gaya sendiri</b>
           <span className="dim">Widget Donasi sekarang memakai “Klasik Hijau”. Klik “Buat gaya” dan pilih template untuk mulai mengubahnya.</span>
         </div>
@@ -101,7 +105,7 @@ function DonationStyles() {
                   <button className="small" onClick={() => navigate(`/streamers/overlays/donation-styles/${s.id}`)}>Edit</button>
                   {i > 0 && <button className="small ghost" onClick={() => makeDefault(s)}>Jadikan utama</button>}
                   <button className="small ghost" disabled={full} onClick={() => duplicate(s)}>Duplikat</button>
-                  <button className="icon-btn" aria-label={`Hapus ${s.name}`} title="Hapus" onClick={() => remove(s)}>✕</button>
+                  <button className="icon-btn" aria-label={`Hapus ${s.name}`} title="Hapus" onClick={() => remove(s)}><X size={16} /></button>
                 </div>
               </div>
             </div>
@@ -142,7 +146,7 @@ function Thumb({ overlay }) {
   );
 }
 
-export default function Overlays() {
+function OverlayList() {
   const [list, setList] = useState(null);
   const [draft, setDraft] = useState(null); // { name, aspect, template }
   const [msg, setMsg] = useState({ text: "", ok: true });
@@ -191,18 +195,12 @@ export default function Overlays() {
   };
 
   return (
-    <>
-      <header>
-        <h1>Overlay</h1>
-        <p>Overlay untuk TikTok LIVE Studio atau OBS: notifikasi gift, feed, gambar, dan teks. Pasang satu link untuk semua item, atau link per item.</p>
-      </header>
-
       <section className="panel">
         <div className="panel-head">
-          <h2>🖥️ Overlay saya <span className="count">{list?.length ?? 0}</span></h2>
+          <h2><Monitor size={18} aria-hidden /> Overlay saya <span className="count">{list?.length ?? 0}</span></h2>
           {!draft && (
             <button className="add-btn" onClick={() => setDraft({ name: "", aspect: "16:9", template: "starter" })}>
-              <span aria-hidden>＋</span> Buat overlay
+              <Plus size={16} aria-hidden /> Buat overlay
             </button>
           )}
         </div>
@@ -239,7 +237,7 @@ export default function Overlays() {
 
         {list && list.length === 0 && !draft && (
           <div className="empty-state">
-            <div className="empty-icon" aria-hidden>🖥️</div>
+            <div className="empty-icon" aria-hidden><Monitor size={34} /></div>
             <b>Belum ada overlay</b>
             <span className="dim">Klik “Buat overlay”, pilih 16:9 atau 9:16, lalu atur posisi itemnya.</span>
           </div>
@@ -257,7 +255,7 @@ export default function Overlays() {
                   <button className="small ghost" onClick={() => copy(o)}>Salin link</button>
                   <button className="small ghost" onClick={() => window.open(`${overlayUrl(o.token)}?preview=true`, `bv-preview-${o.id}`)}>Preview</button>
                   <button className="small ghost" onClick={() => duplicate(o)}>Duplikat</button>
-                  <button className="icon-btn" aria-label={`Hapus ${o.name}`} title="Hapus" onClick={() => remove(o)}>✕</button>
+                  <button className="icon-btn" aria-label={`Hapus ${o.name}`} title="Hapus" onClick={() => remove(o)}><X size={16} /></button>
                 </div>
               </div>
             </div>
@@ -265,16 +263,56 @@ export default function Overlays() {
         </div>
         {msg.text && <p className={msg.ok ? "ok-text" : "note"}>{msg.text}</p>}
       </section>
+  );
+}
 
-      <DonationStyles />
+const TABS = [
+  { id: "overlay", label: "Overlay", icon: Monitor },
+  { id: "donasi", label: "Gaya Donasi", icon: HandCoins },
+  { id: "tts", label: "TTS", icon: Volume2 },
+  { id: "musik", label: "Musik", icon: Music2 },
+  { id: "gambar", label: "Gambar", icon: ImageIcon },
+];
 
-      <TtsPanel />
-      <CommentTtsPanel />
+export default function Overlays() {
+  // The tab lives in the URL (?tab=…), so coming back from an editor opens the same tab.
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "overlay";
+  const pick = (id) => setParams(id === "overlay" ? {} : { tab: id }, { replace: true });
 
-      <section className="panel">
-        <h2>🖼️ Gambar saya</h2>
-        <AssetLibrary />
-      </section>
+  return (
+    <>
+      <header>
+        <h1>Overlay</h1>
+        <p>Overlay untuk TikTok LIVE Studio atau OBS: notifikasi gift, feed, gambar, dan teks. Pasang satu link untuk semua item, atau link per item.</p>
+      </header>
+
+      <div className="page-tabs" role="tablist" aria-label="Bagian overlay">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            className={tab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
+            <t.icon size={17} aria-hidden />{t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="tab-body" key={tab} role="tabpanel">
+        {tab === "overlay" && <OverlayList />}
+        {tab === "donasi" && <DonationStyles />}
+        {tab === "tts" && (
+          <>
+            <TtsPanel />
+            <CommentTtsPanel />
+          </>
+        )}
+        {tab === "musik" && <MusicPanel />}
+        {tab === "gambar" && (
+          <section className="panel">
+            <h2><ImageIcon size={18} aria-hidden /> Gambar saya</h2>
+            <AssetLibrary />
+          </section>
+        )}
+      </div>
     </>
   );
 }

@@ -31,7 +31,7 @@ const isRateLimited = (e) =>
 
 // Likes and viewer counts are dropped while the server is behind reading us, so a busy live
 // never piles up memory here; chats, gifts and statuses always go through.
-const DROPPABLE = new Set(["like", "viewers"]);
+const DROPPABLE = new Set(["like", "viewers", "join"]);
 const send = (obj) => {
   if (DROPPABLE.has(obj.type) && process.stdout.writableNeedDrain) return;
   try {
@@ -99,6 +99,10 @@ async function connect(account) {
   conn.on(WebcastEvent.LIKE, (d) => ev("like", { ...who(d.user), count: num(d.likeCount ?? d.count), total: num(d.totalLikeCount ?? d.total) }));
   conn.on(WebcastEvent.FOLLOW, (d) => ev("follow", who(d.user)));
   conn.on(WebcastEvent.SHARE, (d) => ev("share", who(d.user)));
+  // only for the live triggers (Interaksi gift): a viewer came in, subscribed, sent an emote
+  conn.on(WebcastEvent.MEMBER, (d) => ev("join", who(d.user)));
+  conn.on(WebcastEvent.SUB_NOTIFY, (d) => ev("subscribe", who(d.user)));
+  conn.on(WebcastEvent.EMOTE, (d) => ev("emote", who(d.user)));
   conn.on(WebcastEvent.ROOM_USER, (d) => ev("viewers", { viewers: num(d.total ?? d.viewerCount) }));
   conn.on(WebcastEvent.STREAM_END, () => {
     status(account, "offline", "live selesai");

@@ -41,6 +41,8 @@ type Config struct {
 	ElevenModel  string
 	// ElevenTags forces [expression] tags on for a model not known to understand them.
 	ElevenTags bool
+	// YtDlpPath is the yt-dlp program that finds requested songs on YouTube.
+	YtDlpPath string
 }
 
 func Load() Config {
@@ -65,6 +67,7 @@ func Load() Config {
 		ElevenModel:        getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
 		ElevenTags:         os.Getenv("ELEVENLABS_TAGS") == "1",
 		TTSProvider:        strings.ToLower(getenv("TTS_PROVIDER", "elevenlabs")),
+		YtDlpPath:          getenv("YTDLP_PATH", "yt-dlp"),
 	}
 	if c.TTSProvider != "fish" {
 		c.TTSProvider = "elevenlabs"

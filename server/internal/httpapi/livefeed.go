@@ -81,10 +81,11 @@ type liveHub struct {
 	signKey  string           // optional Euler Stream key (EULER_API_KEY)
 	gifts    chan liveGiftMsg // every gift, for the game
 	comments chan commentMsg  // every comment, for comment TTS
+	triggers chan triggerMsg  // follows, shares, taps, ... for the live triggers
 }
 
 func newLiveHub() *liveHub {
-	h := &liveHub{feeds: map[int64]*liveFeed{}, gifts: make(chan liveGiftMsg, 2048), comments: make(chan commentMsg, 512)}
+	h := &liveHub{feeds: map[int64]*liveFeed{}, gifts: make(chan liveGiftMsg, 2048), comments: make(chan commentMsg, 512), triggers: make(chan triggerMsg, 1024)}
 	h.dir = os.Getenv("LIVEBRIDGE_DIR")
 	if h.dir == "" {
 		h.dir = filepath.Join("..", "livebridge")
@@ -283,6 +284,15 @@ func (h *liveHub) handle(line []byte) {
 		return // unwatched meanwhile
 	}
 	switch head.Type {
+	case "follow", "share", "like", "chat", "join", "subscribe", "emote", "viewers":
+		select {
+		case h.triggers <- triggerMsg{account: head.Account, user: f.user, room: f.room, kind: head.Type, line: append([]byte(nil), line...)}:
+		default: // the triggers are behind: this one is skipped
+		}
+	}
+	switch head.Type {
+	case "join", "subscribe", "emote":
+		return // only for the triggers, not the panel's feed
 	case "status":
 		if head.State == "live" {
 			// a new broadcast starts the counts over; a reconnect to the same one keeps them

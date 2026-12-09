@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { CANVAS, GiftListContext, Widget, createBus, useGiftCatalog } from "./widgets.jsx";
+import { CANVAS, GiftListContext, Widget, createBus, donationGate, useGiftCatalog } from "./widgets.jsx";
 import { useOverlayEvents } from "./useOverlayEvents.js";
 import { DonationStylesContext } from "./donationStyle.js";
 
@@ -18,6 +18,25 @@ export default function OverlayPage() {
   const [gone, setGone] = useState(false);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   const bus = useMemo(createBus, []);
+  // the Musik widget tells the server when a song ended or could not play
+  bus.musicReport = (id, event) =>
+    fetch(`/api/overlay/${token}/music`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, event }) }).catch(() => {});
+  // a media share pauses the requested song while it plays
+  bus.musicHold = (on) => bus.musicReport("", on ? "hold" : "release");
+  // a donation being read out makes the panel's music quieter (when "kecilkan musik" is on)
+  useEffect(() => {
+    let sent = false;
+    const on = (busy) => {
+      if (busy === sent) return;
+      sent = busy;
+      bus.musicReport("", busy ? "duck" : "unduck");
+    };
+    donationGate.subs.add(on);
+    return () => {
+      donationGate.subs.delete(on);
+      if (sent) bus.musicReport("", "unduck");
+    };
+  }, [bus]);
   const catalog = useGiftCatalog();
 
   useEffect(() => {
@@ -48,6 +67,7 @@ export default function OverlayPage() {
         if (!o || seq !== loadSeq.current) return;
         setOverlay(o);
         if (o.state) bus.emit({ type: "state", ...o.state }); // numbers the game reported before this page opened
+        if (o.music) bus.emit({ type: "music", ...o.music, got: Date.now() }); // the song playing now
       })
       .catch(() => {
         if (seq !== loadSeq.current) return;
@@ -67,6 +87,8 @@ export default function OverlayPage() {
     onDonation: (d) => bus.emit({ type: "donation", ...d }),
     onComment: (c) => bus.emit({ type: "comment", ...c }),
     onState: (s) => bus.emit({ type: "state", ...s }),
+    onMusic: (m) => bus.emit({ type: "music", ...m, got: Date.now() }),
+    onMusicNote: (n) => bus.emit({ type: "musicNote", ...n }),
     onLayout: load,
     onRevoked: () => {
       setGone(true);

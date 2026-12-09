@@ -1,13 +1,37 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Clapperboard, Eye, EyeOff, Gift, HandCoins, Lock, LockOpen, Magnet, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BringToFront, Clapperboard, ClipboardPaste, CloudAlert, CloudCheck, Copy, CopyPlus, Crosshair, MessageCircle, Music2, Settings2, Eye, EyeOff, Gift, HandCoins, Link2, LoaderCircle, Lock, LockOpen, Magnet, MoveHorizontal, MoveVertical, PencilLine, Plus, SendToBack, Trash2, X } from "lucide-react";
 import { api } from "../api.js";
+import ContextMenu from "../components/ContextMenu.jsx";
+import FloatingPanel, { Taskbar } from "../components/FloatingPanel.jsx";
+import MusicPanel from "./MusicPanel.jsx";
+import CommentTtsPanel from "./CommentTtsPanel.jsx";
 import AssetLibrary from "../overlay/AssetLibrary.jsx";
 import { CANVAS, GiftListContext, TypeIcon, WIDGETS, Widget, createBus, makeItem, newItemId, useGiftCatalog } from "../overlay/widgets.jsx";
 import { useOverlayEvents } from "../overlay/useOverlayEvents.js";
 import { DonationStylesContext } from "../overlay/donationStyle.js";
 import { MediaTestDialog, sendTestDonation, sendTestGift, ttsNote } from "../overlay/testTools.jsx";
-import { copyText, overlayUrl } from "./Overlays.jsx";
+import { DonationStyles, copyText, overlayUrl } from "./Overlays.jsx";
+
+const Interactions = lazy(() => import("./Interactions.jsx"));
+
+// The settings a widget depends on (songs, comment voice, donation styles, gifts) open right here
+// in a floating window, so the editor is never left for them.
+const SIDE_PANELS = {
+  musik: { title: "Request lagu", icon: Music2, width: 680, render: () => <MusicPanel /> },
+  tts: { title: "TTS komentar", icon: MessageCircle, width: 640, render: () => <CommentTtsPanel /> },
+  donasi: { title: "Gaya donasi", icon: HandCoins, width: 760, render: () => <DonationStyles /> },
+  gift: { title: "Interaksi gift", icon: Gift, width: 820, render: () => <Interactions /> },
+};
+const OpenPanel = createContext(() => {});
+// which floating window holds the deeper settings of each widget type (right-click menu)
+const TYPE_PANEL = { music: "musik", comments: "tts", donate: "donasi", gifts: "gift", alert: "gift", feed: "gift" };
+
+function PanelLink({ to, children }) {
+  const open = useContext(OpenPanel);
+  return <button type="button" className="ds-link linklike" onClick={() => open(to)}>{children} <ArrowRight size={15} aria-hidden /></button>;
+}
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const GRID = 10;
@@ -35,6 +59,53 @@ function NumberField({ label, value, onChange, min, max, step = 1, suffix }) {
   );
 }
 
+const clock = (d) => d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+
+// Autosave status in the header, the way Google Sheets shows it next to the title.
+function SaveStatus({ state, dirty, onRetry }) {
+  if (state.status === "error") {
+    return (
+      <span className="autosave err" title={state.error}>
+        <CloudAlert size={16} aria-hidden /> Gagal menyimpan
+        <button type="button" className="small" onClick={onRetry}>Coba lagi</button>
+      </span>
+    );
+  }
+  if (state.status === "saving" || dirty) {
+    return <span className="autosave busy"><LoaderCircle size={16} className="spin" aria-hidden /> Menyimpan…</span>;
+  }
+  return (
+    <span className="autosave ok" title="Setiap perubahan tersimpan otomatis">
+      <CloudCheck size={16} aria-hidden /> {state.at ? `Tersimpan ${clock(state.at)}` : "Semua perubahan tersimpan"}
+    </span>
+  );
+}
+
+// The name of a source, edited in place: Enter or clicking away saves, Esc cancels.
+function LayerRename({ name, onDone }) {
+  const [v, setV] = useState(name);
+  const done = useRef(false);
+  const finish = (value) => {
+    if (done.current) return;
+    done.current = true;
+    const t = value === null ? null : value.trim().slice(0, 40);
+    onDone(t ? t : null); // an empty name keeps the old one
+  };
+  return (
+    <input className="layer-rename" value={v} maxLength={40} autoFocus aria-label="Nama sumber"
+      onFocus={(e) => e.target.select()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onChange={(e) => setV(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") finish(v);
+        else if (e.key === "Escape") finish(null);
+      }}
+      onBlur={() => finish(v)} />
+  );
+}
+
 function Toggle({ label, checked, onChange }) {
   return (
     <label className="toggle">
@@ -52,9 +123,9 @@ function SourcePicker({ count, onAdd, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const full = count >= 40;
-  return (
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="src-title">
+      <div className="modal source-modal" role="dialog" aria-modal="true" aria-labelledby="src-title">
         <header className="modal-head">
           <h2 id="src-title">Tambah sumber</h2>
           <button type="button" className="icon-plain" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
@@ -72,7 +143,8 @@ function SourcePicker({ count, onAdd, onClose }) {
         </div>
         {full && <p className="hint">Maksimal 40 sumber per overlay. Hapus yang tidak dipakai dulu.</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -99,7 +171,7 @@ function DonationStylePick({ value, onChange }) {
           {styles.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </label>
-      <Link to="/streamers/overlays" className="ds-link">Atur gaya donasi →</Link>
+      <PanelLink to="donasi">Atur gaya donasi</PanelLink>
     </div>
   );
 }
@@ -194,7 +266,17 @@ function TypeProps({ item, setProps }) {
             <Segmented value={p.sort || "cheap"} onChange={(v) => setProps({ sort: v })} options={[["cheap", "Termurah dulu"], ["dear", "Termahal dulu"]]} />
           </div>
           <Toggle label="Tampilkan harga koin" checked={p.showCoins ?? true} onChange={(v) => setProps({ showCoins: v })} />
-          <Link to="/streamers/settings/interactions" className="ds-link">Atur gift dan efeknya di Interaksi gift →</Link>
+          <PanelLink to="gift">Atur gift dan efeknya di Interaksi gift</PanelLink>
+        </>
+      );
+    case "music":
+      return (
+        <>
+          <Toggle label="Tampilkan antrean berikutnya" checked={p.showQueue ?? true} onChange={(v) => setProps({ showQueue: v })} />
+          {(p.showQueue ?? true) && <NumberField label="Jumlah antrean" value={p.queueCount ?? 3} min={1} max={8} onChange={(v) => setProps({ queueCount: v })} />}
+          <Toggle label="Tampilkan sampul video" checked={p.cover ?? true} onChange={(v) => setProps({ cover: v })} />
+          <Toggle label="Tampilkan notifikasi request (diterima/ditolak)" checked={p.notes ?? true} onChange={(v) => setProps({ notes: v })} />
+          <PanelLink to="musik">Atur request lagu</PanelLink>
         </>
       );
     case "comments":
@@ -202,7 +284,7 @@ function TypeProps({ item, setProps }) {
         <>
           <Toggle label="Tampilkan komentar yang dibacakan sebagai teks" checked={p.caption ?? true} onChange={(v) => setProps({ caption: v })} />
           {(p.caption ?? true) && <NumberField label="Teks tampil" suffix="detik" value={p.captionSec ?? 6} min={2} max={20} onChange={(v) => setProps({ captionSec: v })} />}
-          <Link to="/streamers/overlays" className="ds-link">Atur suara di panel TTS komentar →</Link>
+          <PanelLink to="tts">Atur suara TTS komentar</PanelLink>
         </>
       );
     default:
@@ -220,9 +302,10 @@ export default function OverlayEditor() {
   const [selected, setSelected] = useState(null);
   const [snap, setSnap] = useState(true);
   const [picker, setPicker] = useState(false);
+  const [menu, setMenu] = useState(null); // { x, y, itemId, at } right-click menu
+  const [renaming, setRenaming] = useState(null); // item id whose name is being edited in the list
   const [guides, setGuides] = useState({ x: null, y: null });
   const [msg, setMsg] = useState({ text: "", ok: true });
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [stageW, setStageW] = useState(800);
   const stageRef = useRef(null);
@@ -248,17 +331,96 @@ export default function OverlayEditor() {
 
   const [donationStyles, setDonationStyles] = useState([]);
   const [giftList, setGiftList] = useState([]);
-  useEffect(() => {
+  const loadLinked = useCallback(() => {
     api("/api/streamer/donation-styles").then((r) => setDonationStyles(r?.items ?? [])).catch(() => {});
     api("/api/streamer/gift-list").then((r) => setGiftList(r?.items ?? [])).catch(() => {});
   }, []);
+  useEffect(loadLinked, [loadLinked]);
+  // the floating settings windows, back to front: { key: a SIDE_PANELS key, min: minimized }
+  // they survive a reload: which ones were open, minimized, and in what order
+  const [wins, setWins] = useState(() => {
+    try {
+      const w = JSON.parse(localStorage.getItem("bv.editor.wins"));
+      return Array.isArray(w) ? w.filter((x) => SIDE_PANELS[x?.key]).map((x) => ({ key: x.key, min: Boolean(x.min), pin: Boolean(x.pin) })) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("bv.editor.wins", JSON.stringify(wins));
+    } catch {
+      /* private window: not remembered */
+    }
+  }, [wins]);
+  const [order, setOrder] = useState(() => {
+    try {
+      const o = JSON.parse(localStorage.getItem("bv.editor.taskbar"));
+      return Array.isArray(o) ? o.filter((k) => SIDE_PANELS[k]) : [];
+    } catch {
+      return [];
+    }
+  }); // taskbar order: first opened first
+  useEffect(() => {
+    try {
+      localStorage.setItem("bv.editor.taskbar", JSON.stringify(order));
+    } catch {
+      /* not remembered */
+    }
+  }, [order]);
+  useEffect(() => {
+    setOrder((o) => {
+      const keep = o.filter((k) => wins.some((w) => w.key === k));
+      const add = wins.map((w) => w.key).filter((k) => !keep.includes(k));
+      return add.length || keep.length !== o.length ? [...keep, ...add] : o;
+    });
+  }, [wins]);
+  // Like a desktop: the editor page is the "home screen". A click on it minimizes every window
+  // that is not pinned into the taskbar; a pinned one stays open, always on top.
+  const [focused, setFocused] = useState(() => [...wins].reverse().find((w) => !w.min)?.key ?? null);
+  const raise = useCallback((key) => setFocused(key), []);
+  useEffect(() => {
+    const onDown = (e) => {
+      if (e.target.closest?.(".float, .taskbar, .ctx, .modal-back, .mp, .mp-ghost")) return;
+      setFocused(null);
+      setWins((ws) => (ws.some((w) => !w.min && !w.pin) ? ws.map((w) => (w.pin ? w : { ...w, min: true })) : ws));
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, []);
+  const zOf = (w, i) => (w.pin ? 840 : 800) + i;
+  const pinSide = useCallback((key) => setWins((ws) => ws.map((w) => (w.key === key ? { ...w, pin: !w.pin } : w))), []);
+  const setSide = useCallback((key) => {
+    setWins((ws) => {
+      const old = ws.find((w) => w.key === key);
+      return [...ws.filter((w) => w.key !== key), { key, min: false, pin: Boolean(old?.pin) }];
+    });
+    raise(key);
+  }, [raise]);
+  const closeSide = useCallback((key) => {
+    setWins((ws) => ws.filter((w) => w.key !== key));
+    loadLinked(); // styles or gifts may have changed in it
+  }, [loadLinked]);
+  const minimizeSide = useCallback((key) => setWins((ws) => ws.map((w) => (w.key === key ? { ...w, min: true } : w))), []);
+  const focusSide = useCallback((key) => {
+    setWins((ws) => (ws[ws.length - 1]?.key === key ? ws : [...ws.filter((w) => w.key !== key), ws.find((w) => w.key === key)]));
+    raise(key);
+  }, [raise]);
+  const topSide = wins.some((w) => w.key === focused && !w.min) ? focused : null; // the window in focus
+  const clickTask = (key) => {
+    const w = wins.find((x) => x.key === key);
+    if (w && !w.min && key === topSide) minimizeSide(key);
+    else setSide(key);
+  };
 
   // gifts and test gifts also play in the editor preview
   useOverlayEvents(overlay?.token, {
     onGift: (g) => bus.emit({ ...g, type: "gift" }),
     onDonation: (d) => bus.emit({ type: "donation", ...d }),
     onState: (s) => bus.emit({ type: "state", ...s }),
-  });
+    onMusic: (m) => bus.emit({ type: "music", ...m, got: Date.now() }),
+    onMusicNote: (n) => bus.emit({ type: "musicNote", ...n }),
+  }, { editor: true });
 
   useEffect(() => {
     const el = stageRef.current;
@@ -268,15 +430,54 @@ export default function OverlayEditor() {
     return () => ro.disconnect();
   }, [overlay]);
 
+  // ---------------------------------------------------------------- autosave
+  // Like a spreadsheet: every change is saved by itself a moment after the last edit. A save
+  // that fails is tried again; edits made while a save runs go out in the next one.
+  const [autosave, setAutosave] = useState({ status: "saved", at: null, error: "" }); // saving | saved | error
+  const latest = useRef({ name, aspect, items, dirty });
+  latest.current = { name, aspect, items, dirty };
+  const saving = useRef(false);
+  const bodyOf = () => ({ name: latest.current.name.trim() || "Overlay", aspect: latest.current.aspect, items: latest.current.items });
+
+  const saveNow = useCallback(async () => {
+    if (saving.current) return;
+    const { name: n, aspect: asp, items: its } = latest.current;
+    const key = keyOf(n, asp, its);
+    saving.current = true;
+    setAutosave((s) => ({ ...s, status: "saving" }));
+    try {
+      const o = await api(`/api/streamer/overlays/${id}`, { method: "PUT", body: { name: n.trim() || "Overlay", aspect: asp, items: its } });
+      setOverlay(o);
+      setSavedKey(key); // what was sent: newer edits stay unsaved and go in the next round
+      setAutosave({ status: "saved", at: new Date(), error: "" });
+    } catch (e) {
+      setAutosave({ status: "error", at: null, error: e.message });
+    } finally {
+      saving.current = false;
+    }
+  }, [id]);
+
   useEffect(() => {
     if (!dirty) return undefined;
-    const warn = (e) => {
-      e.preventDefault();
-      e.returnValue = "";
+    const t = setTimeout(saveNow, autosave.status === "error" ? 5000 : 900);
+    return () => clearTimeout(t);
+  }, [dirty, name, aspect, items, autosave.status, saveNow]);
+
+  // closing the tab or leaving the page right after an edit still sends it
+  useEffect(() => {
+    const flush = () => {
+      if (!latest.current.dirty) return;
+      fetch(`/api/streamer/overlays/${id}`, {
+        method: "PUT", credentials: "same-origin", keepalive: true,
+        headers: { "content-type": "application/json" }, body: JSON.stringify(bodyOf()),
+      }).catch(() => {});
     };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const maxH = aspect === "9:16" ? Math.max(360, window.innerHeight * 0.78) : Infinity;
   const scale = Math.min(stageW / canvas.w, maxH / canvas.h);
@@ -298,6 +499,24 @@ export default function OverlayEditor() {
     setItems((list) => [...list, copy]);
     setSelected(copy.id);
   };
+  // Salin / Tempel inside the editor (Ctrl+C / Ctrl+V): a copy of the widget, not the system clipboard
+  const clip = useRef(null);
+  const paste = (at) => {
+    const src = clip.current;
+    if (!src) return;
+    const x = at ? Math.round(at.x - src.w / 2) : src.x + 30;
+    const y = at ? Math.round(at.y - src.h / 2) : src.y + 30;
+    const it = { ...src, id: newItemId(), name: src.name.slice(0, 40), x: clamp(x, -src.w + 20, canvas.w - 20), y: clamp(y, -src.h + 20, canvas.h - 20), props: { ...src.props } };
+    clip.current = { ...src, x: it.x, y: it.y };
+    setItems((list) => [...list, it]);
+    setSelected(it.id);
+  };
+  const toEdge = (itemId, front) => setItems((list) => {
+    const it = list.find((x) => x.id === itemId);
+    if (!it) return list;
+    const rest = list.filter((x) => x.id !== itemId);
+    return front ? [...rest, it] : [it, ...rest];
+  });
   const move = (itemId, dir) => setItems((list) => {
     const i = list.findIndex((x) => x.id === itemId);
     const j = i + dir;
@@ -392,7 +611,13 @@ export default function OverlayEditor() {
   // arrow keys nudge (shift = 10 px), Delete removes, Esc deselects
   useEffect(() => {
     const onKey = (e) => {
-      if (!sel || picker || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (picker || menu || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.closest?.(".float")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && clip.current) {
+        e.preventDefault();
+        paste(null);
+        return;
+      }
+      if (!sel) return;
       const step = e.shiftKey ? 10 : 1;
       const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
       if (moves[e.key]) {
@@ -402,26 +627,25 @@ export default function OverlayEditor() {
         update(sel.id, { x: clamp(sel.x + dx, -sel.w + 20, canvas.w - 20), y: clamp(sel.y + dy, -sel.h + 20, canvas.h - 20) });
       } else if (e.key === "Delete") {
         remove(sel.id);
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        setRenaming(sel.id);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        duplicate(sel);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
+        clip.current = { ...sel, props: { ...sel.props } };
       } else if (e.key === "Escape") {
         setSelected(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sel, picker, canvas, update]);
+  }, [sel, picker, menu, canvas, update]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- actions
   const save = async () => {
-    setBusy(true);
-    try {
-      const o = await api(`/api/streamer/overlays/${id}`, { method: "PUT", body: { name: name.trim() || "Overlay", aspect, items } });
-      apply(o);
-      setMsg({ text: "Tersimpan. Overlay yang terpasang langsung ikut berubah.", ok: true });
-    } catch (e) {
-      setMsg({ text: e.message, ok: false });
-    } finally {
-      setBusy(false);
-    }
+    await saveNow();
   };
 
   const [mediaTest, setMediaTest] = useState(false);
@@ -431,7 +655,7 @@ export default function OverlayEditor() {
       setMediaTest(false);
       if (!hasWidget) setMsg({ text: "Terkirim, tapi overlay ini belum punya widget Donasi. Tambahkan lewat “Tambah sumber”.", ok: false });
       else if (tts) setMsg({ text: `Terkirim. ${ttsNote(tts)}`, ok: false });
-      else if (dirty) setMsg({ text: "Terkirim. Overlay yang terpasang masih memakai versi tersimpan.", ok: true });
+      else if (dirty) setMsg({ text: "Terkirim. Perubahan terbaru sedang disimpan otomatis.", ok: true });
     } catch (e) {
       setMsg({ text: e.message, ok: false });
     }
@@ -447,7 +671,6 @@ export default function OverlayEditor() {
 
   const openPreview = () => {
     window.open(`${overlayUrl(overlay.token)}?preview=true`, `bv-preview-${id}`);
-    if (dirty) setMsg({ text: "Pratinjau dibuka. Simpan dulu supaya perubahan terbaru ikut tampil di sana.", ok: true });
   };
 
   const rotate = async () => {
@@ -463,26 +686,74 @@ export default function OverlayEditor() {
 
   const copy = async (itemId) => {
     await copyText(overlayUrl(overlay.token, itemId));
-    setMsg({ text: dirty ? "Link disalin. Simpan dulu supaya perubahan ikut tampil." : "Link disalin.", ok: true });
+    setMsg({ text: "Link disalin.", ok: true });
+  };
+
+  // ---------------------------------------------------------------- right-click menu
+  const openMenu = (e, it, at = null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (it) setSelected(it.id);
+    setMenu({ x: e.clientX, y: e.clientY, itemId: it?.id ?? null, at });
+  };
+  const canvasPoint = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * canvas.w, y: ((e.clientY - r.top) / r.height) * canvas.h };
+  };
+  const menuItems = () => {
+    const it = items.find((x) => x.id === menu?.itemId);
+    if (!it) {
+      return [
+        { label: "Tambah sumber", icon: Plus, onSelect: () => setPicker(true) },
+        { label: "Tempel di sini", icon: ClipboardPaste, hint: "Ctrl+V", disabled: !clip.current, onSelect: () => paste(menu.at) },
+        "-",
+        { label: snap ? "Matikan nempel ke grid" : "Nyalakan nempel ke grid", icon: Magnet, onSelect: () => setSnap(!snap) },
+      ];
+    }
+    const i = items.indexOf(it);
+    const panel = TYPE_PANEL[it.type];
+    return [
+      ...(panel ? [{ label: "Pengaturan lanjutan", icon: Settings2, onSelect: () => setSide(panel) }, "-"] : []),
+      { label: "Ganti nama", icon: PencilLine, hint: "F2", onSelect: () => setRenaming(it.id) },
+      { label: "Duplikat", icon: CopyPlus, hint: "Ctrl+D", onSelect: () => duplicate(it) },
+      { label: "Salin", icon: Copy, hint: "Ctrl+C", onSelect: () => { clip.current = { ...it, props: { ...it.props } }; } },
+      { label: "Tempel", icon: ClipboardPaste, hint: "Ctrl+V", disabled: !clip.current, onSelect: () => paste(null) },
+      "-",
+      { label: "Bawa ke paling depan", icon: BringToFront, disabled: i === items.length - 1, onSelect: () => toEdge(it.id, true) },
+      { label: "Bawa ke depan", icon: ArrowUp, disabled: i === items.length - 1, onSelect: () => move(it.id, 1) },
+      { label: "Kirim ke belakang", icon: ArrowDown, disabled: i === 0, onSelect: () => move(it.id, -1) },
+      { label: "Kirim ke paling belakang", icon: SendToBack, disabled: i === 0, onSelect: () => toEdge(it.id, false) },
+      "-",
+      { label: "Tengahkan", icon: Crosshair, disabled: it.locked, onSelect: () => update(it.id, { x: Math.round((canvas.w - it.w) / 2), y: Math.round((canvas.h - it.h) / 2) }) },
+      { label: "Tengahkan horizontal", icon: MoveHorizontal, disabled: it.locked, onSelect: () => update(it.id, { x: Math.round((canvas.w - it.w) / 2) }) },
+      { label: "Tengahkan vertikal", icon: MoveVertical, disabled: it.locked, onSelect: () => update(it.id, { y: Math.round((canvas.h - it.h) / 2) }) },
+      "-",
+      { label: it.hidden ? "Tampilkan" : "Sembunyikan", icon: it.hidden ? Eye : EyeOff, onSelect: () => update(it.id, { hidden: !it.hidden }) },
+      { label: it.locked ? "Buka kunci posisi" : "Kunci posisi", icon: it.locked ? LockOpen : Lock, onSelect: () => update(it.id, { locked: !it.locked }) },
+      { label: "Salin link item ini", icon: Link2, onSelect: () => copy(it.id) },
+      "-",
+      { label: "Hapus", icon: Trash2, hint: "Del", danger: true, onSelect: () => remove(it.id) },
+    ];
   };
 
   if (error) return <div className="banner">{error} · <Link to="/streamers/overlays">kembali</Link></div>;
   if (!overlay) return <div className="loading">Memuat…</div>;
 
   return (
-    <DonationStylesContext.Provider value={donationStyles}><GiftListContext.Provider value={giftList}>
+    <OpenPanel.Provider value={setSide}><DonationStylesContext.Provider value={donationStyles}><GiftListContext.Provider value={giftList}>
     <div className="editor">
+      <div className="editor-top">
       <header className="editor-head">
-        <Link to="/streamers/overlays" className="back">← Overlay</Link>
+        <Link to="/streamers/overlays" className="back"><ArrowLeft size={16} aria-hidden /> Overlay</Link>
         <input className="editor-name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} aria-label="Nama overlay" />
         <Segmented value={aspect} onChange={changeAspect} options={[["16:9", "16:9"], ["9:16", "9:16"]]} />
         <div className="grow" />
         <div className="test-group">
-          <button className="ghost" onClick={test} title="Kirim gift contoh ke overlay ini (tidak ke game)"><Gift size={16} /> Tes gift</button>
-          <button className="ghost" onClick={() => testDonate()} title="Kirim donasi contoh (tanpa video) ke overlay ini"><HandCoins size={16} /> Tes donasi</button>
-          <button className="ghost" onClick={() => setMediaTest(true)} title="Kirim donasi contoh dengan video ke overlay ini"><Clapperboard size={16} /> Tes media share</button>
+          <button className="ghost small" onClick={test} title="Kirim gift contoh ke overlay ini (tidak ke game)"><Gift size={16} /> Tes gift</button>
+          <button className="ghost small" onClick={() => testDonate()} title="Kirim donasi contoh (tanpa video) ke overlay ini"><HandCoins size={16} /> Tes donasi</button>
+          <button className="ghost small" onClick={() => setMediaTest(true)} title="Kirim donasi contoh dengan video ke overlay ini"><Clapperboard size={16} /> Tes media share</button>
         </div>
-        <button className="save-btn" onClick={save} disabled={!dirty || busy}>{busy ? "Menyimpan…" : dirty ? "Simpan" : "Tersimpan"}</button>
+        <SaveStatus state={autosave} dirty={dirty} onRetry={save} />
       </header>
 
       <div className="url-bar">
@@ -493,6 +764,7 @@ export default function OverlayEditor() {
         <button className="small ghost" onClick={rotate}>Buat link baru</button>
         <span className="dim">Ukuran sumber {canvas.w}×{canvas.h}</span>
       </div>
+      </div>
       {msg.text && <p className={msg.ok ? "ok-text" : "note"}>{msg.text}</p>}
 
       <div className="editor-grid">
@@ -500,9 +772,11 @@ export default function OverlayEditor() {
           <div className="side-title"><span>Sumber</span> <span className="count">{items.length}</span></div>
           <div className="layers">
             {[...items].reverse().map((it) => (
-              <div key={it.id} className={"layer" + (it.id === selected ? " on" : "") + (it.hidden ? " hidden" : "")} onClick={() => setSelected(it.id)}>
+              <div key={it.id} className={"layer" + (it.id === selected ? " on" : "") + (it.hidden ? " hidden" : "")} onClick={() => setSelected(it.id)} onContextMenu={(e) => openMenu(e, it)}>
                 <TypeIcon type={it.type} size={15} />
-                <span className="layer-name">{it.name}</span>
+                {renaming === it.id
+                  ? <LayerRename name={it.name} onDone={(v) => { if (v !== null) update(it.id, { name: v }); setRenaming(null); }} />
+                  : <span className="layer-name" title="Klik dua kali untuk ganti nama" onDoubleClick={(e) => { e.stopPropagation(); setRenaming(it.id); }}>{it.name}</span>}
                 <button type="button" className={"icon-plain" + (it.hidden ? " active" : "")} title={it.hidden ? "Tampilkan" : "Sembunyikan"} aria-pressed={it.hidden} onClick={(e) => {
                   e.stopPropagation();
                   update(it.id, { hidden: !it.hidden });
@@ -526,11 +800,13 @@ export default function OverlayEditor() {
           <div className="stage-frame" style={{ width: canvas.w * scale, height: canvas.h * scale }}
             onPointerDown={(e) => e.target === e.currentTarget && setSelected(null)}>
             <div className="ov-canvas editor-canvas" style={{ width: canvas.w, height: canvas.h, transform: `scale(${scale})` }}
-              onPointerDown={(e) => e.target === e.currentTarget && setSelected(null)}>
+              onPointerDown={(e) => e.target === e.currentTarget && setSelected(null)}
+              onContextMenu={(e) => openMenu(e, null, canvasPoint(e))}>
               {items.map((it) => (
                 <div key={it.id} className={"ov-box edit-box" + (it.id === selected ? " selected" : "") + (it.hidden ? " is-hidden" : "") + (it.locked ? " is-locked" : "")}
                   style={{ left: it.x, top: it.y, width: it.w, height: it.h, "--inv": 1 / scale }}
-                  onPointerDown={(e) => onPointerDown(e, it, null)}>
+                  onPointerDown={(e) => onPointerDown(e, it, null)}
+                  onContextMenu={(e) => openMenu(e, it)}>
                   <Widget item={it} bus={bus} catalog={catalog} preview />
                   {it.id === selected && !it.locked && HANDLES.map((h) => (
                     <span key={h} className={"handle " + h} onPointerDown={(e) => onPointerDown(e, it, h)} />
@@ -560,16 +836,16 @@ export default function OverlayEditor() {
                 <NumberField label="Tinggi" value={sel.h} min={20} max={canvas.h} onChange={(v) => update(sel.id, { h: v })} />
               </div>
               <div className="row">
-                <button type="button" className="small ghost" onClick={() => update(sel.id, { x: Math.round((canvas.w - sel.w) / 2) })}>Tengah ↔</button>
-                <button type="button" className="small ghost" onClick={() => update(sel.id, { y: Math.round((canvas.h - sel.h) / 2) })}>Tengah ↕</button>
+                <button type="button" className="small ghost" onClick={() => update(sel.id, { x: Math.round((canvas.w - sel.w) / 2) })}><MoveHorizontal size={15} aria-hidden /> Tengah</button>
+                <button type="button" className="small ghost" onClick={() => update(sel.id, { y: Math.round((canvas.h - sel.h) / 2) })}><MoveVertical size={15} aria-hidden /> Tengah</button>
               </div>
               <TypeProps key={sel.id} item={sel} setProps={setProps} />
               <div className="side-title">Link item ini saja</div>
               <p className="hint">Untuk dipasang terpisah di TikTok LIVE Studio / OBS. Atur ukuran sumbernya {sel.w}×{sel.h}.</p>
               <button type="button" className="small" onClick={() => copy(sel.id)}>Salin link item</button>
               <div className="row layer-actions">
-                <button type="button" className="small ghost" onClick={() => move(sel.id, 1)} title="Ke depan">⬆ Depan</button>
-                <button type="button" className="small ghost" onClick={() => move(sel.id, -1)} title="Ke belakang">⬇ Belakang</button>
+                <button type="button" className="small ghost" onClick={() => move(sel.id, 1)} title="Ke depan"><ArrowUp size={15} aria-hidden /> Depan</button>
+                <button type="button" className="small ghost" onClick={() => move(sel.id, -1)} title="Ke belakang"><ArrowDown size={15} aria-hidden /> Belakang</button>
                 <button type="button" className="small ghost" onClick={() => duplicate(sel)}>Duplikat</button>
                 <button type="button" className="small danger" onClick={() => remove(sel.id)}>Hapus</button>
               </div>
@@ -580,14 +856,24 @@ export default function OverlayEditor() {
 
       {picker && <SourcePicker count={items.length} onAdd={(type) => { add(type); setPicker(false); }} onClose={() => setPicker(false)} />}
 
-      {dirty && (
-        <div className="savebar">
-          <button onClick={save} disabled={busy}>{busy ? "Menyimpan…" : "Simpan perubahan"}</button>
-          <span className="dim">Ada perubahan yang belum disimpan. Overlay yang terpasang baru berubah setelah disimpan.</span>
-        </div>
-      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {wins.map((w, z) => {
+        const p = SIDE_PANELS[w.key];
+        return (
+          <FloatingPanel key={w.key} id={"editor-" + w.key} task={w.key} title={p.title} icon={p.icon} width={p.width} z={zOf(w, z)}
+            active={w.key === topSide} minimized={w.min} onFocus={() => focusSide(w.key)} pinned={w.pin} onPin={() => pinSide(w.key)}
+            onMinimize={() => minimizeSide(w.key)} onClose={() => closeSide(w.key)}>
+            <Suspense fallback={<p className="dim">Memuat…</p>}>{p.render()}</Suspense>
+          </FloatingPanel>
+        );
+      })}
+      {/* taskbar buttons keep the order the windows were first opened in */}
+      <Taskbar wins={order.filter((k) => wins.some((w) => w.key === k)).map((k) => {
+        const w = wins.find((x) => x.key === k);
+        return { key: k, title: SIDE_PANELS[k].title, icon: SIDE_PANELS[k].icon, min: w.min, pin: w.pin, active: k === topSide };
+      })} onClick={clickTask} />
       {mediaTest && <MediaTestDialog onSend={testDonate} onClose={() => setMediaTest(false)} />}
     </div>
-    </GiftListContext.Provider></DonationStylesContext.Provider>
+    </GiftListContext.Provider></DonationStylesContext.Provider></OpenPanel.Provider>
   );
 }

@@ -36,8 +36,8 @@ func TestCommentSettingsClean(t *testing.T) {
 		t.Fatal("a template without {pesan} must be refused")
 	}
 	s = defaultCommentTTS()
-	s.Engine, s.Gap = "weird", 1
-	if err := s.clean(); err != nil || s.Engine != "browser" || s.Gap != 3 {
+	s.Engine, s.Gap = "weird", -5
+	if err := s.clean(); err != nil || s.Engine != "browser" || s.Gap != 0 {
 		t.Fatalf("clean: %v %+v", err, s)
 	}
 }

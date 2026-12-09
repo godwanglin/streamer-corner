@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Bot, Check, Flame, HeartCrack, Lock, LockOpen, RefreshCw, RotateCcw, Sparkles, Trash2, Trophy, Waves, Zap } from "lucide-react";
 
 const dots = (n) => n.toLocaleString("id-ID");
 
@@ -55,9 +56,16 @@ const Chevron = () => (
   </svg>
 );
 
-const splitLabel = (label) => {
-  const [icon, ...rest] = label.split(" ");
-  return /\p{Extended_Pictographic}/u.test(icon) ? { icon, text: rest.join(" ") } : { icon: "•", text: label };
+// The game catalog labels still start with an emoji (the game shows those); the panel draws its own icon.
+const ACTION_ICONS = { Kotoran: Trash2, Helper: Bot, Boost2: Zap, Boost3: Flame, WinAdd: Trophy, WinRemove: HeartCrack,
+  Jail: Lock, Unjail: LockOpen, Flood: Waves, ResetDirt: RefreshCw };
+export function ActionIcon({ id, size = 18 }) {
+  const I = ACTION_ICONS[id] || Sparkles;
+  return <I size={size} strokeWidth={2.2} aria-hidden />;
+}
+export const actionText = (label) => {
+  const [first, ...rest] = label.split(" ");
+  return /\p{Extended_Pictographic}/u.test(first) ? rest.join(" ") : label;
 };
 
 // ------------------------------------------------------------------ action
@@ -71,7 +79,7 @@ export function ActionSelect({ actions, value, onChange, compact = false }) {
   const dd = useDropdown(actions.length, pick);
   const id = useId();
   const current = actions.find((a) => a.id === value);
-  const cur = current ? splitLabel(current.label) : null;
+  const cur = current ? { text: actionText(current.label) } : null;
 
   useEffect(() => {
     if (dd.open) dd.setActive(index);
@@ -83,7 +91,7 @@ export function ActionSelect({ actions, value, onChange, compact = false }) {
         aria-controls={id} onClick={() => dd.setOpen(!dd.open)} onKeyDown={dd.onKeyDown}>
         {cur ? (
           <span className="dd-value">
-            <span className="act-icon">{cur.icon}</span>
+            <span className="act-icon"><ActionIcon id={current.id} /></span>
             <span className="dd-text">
               <b>{cur.text}</b>
               {!compact && <small>{current.detail}</small>}
@@ -97,14 +105,14 @@ export function ActionSelect({ actions, value, onChange, compact = false }) {
       {dd.open && (
         <div className="dd-panel" role="listbox" id={id} ref={dd.list}>
           {actions.map((a, i) => {
-            const l = splitLabel(a.label);
+            const l = { text: actionText(a.label) };
             return (
               <div key={a.id} data-i={i} role="option" aria-selected={a.id === value}
                 className={"dd-option" + (i === dd.active ? " active" : "") + (a.id === value ? " selected" : "")}
                 onPointerEnter={() => dd.setActive(i)} onClick={() => pick(i)}>
-                <span className="act-icon">{l.icon}</span>
+                <span className="act-icon"><ActionIcon id={a.id} /></span>
                 <span className="dd-text"><b>{l.text}</b><small>{a.param ? `${a.detail} · atur jumlah` : a.detail}</small></span>
-                {a.id === value && <span className="dd-check">✓</span>}
+                {a.id === value && <span className="dd-check"><Check size={16} strokeWidth={2.6} /></span>}
               </div>
             );
           })}
@@ -256,7 +264,7 @@ export function ParamInput({ param, value, onChange, compact = false, autoFocus 
       </span>
       {custom && (
         <button type="button" className="amount-reset" title={`Kembalikan ke bawaan (${describeParam(param, param.default)})`}
-          onClick={() => onChange(0)}>↺</button>
+          onClick={() => onChange(0)}><RotateCcw size={14} aria-hidden /></button>
       )}
       {!compact && <span className="amount-range">maks {describeParam(param, param.max)}</span>}
     </div>

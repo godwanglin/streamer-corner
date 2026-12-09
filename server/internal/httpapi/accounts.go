@@ -293,25 +293,115 @@ func (a *API) streamerSettings(w http.ResponseWriter, r *http.Request, acc store
 		writeJSON(w, http.StatusOK, map[string]any{"robloxUsername": "", "robloxUserId": 0, "tiktokUsername": "", "saweria": false})
 		return
 	}
-	key, err := a.store.SaweriaKey(acc.ID)
+	view, err := a.settingsView(acc.ID, link)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal membaca")
 		return
 	}
-	sbToken, _, err := a.store.EnsureSociabuzzToken(acc.ID)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// maskKey shows only the first and last 4 characters, so the stream key never sits whole on
+// screen (the settings page is often open during a stream).
+func maskKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	if len(key) <= 8 {
+		return "••••"
+	}
+	return key[:4] + "••••" + key[len(key)-4:]
+}
+
+// settingsView is the settings payload for a linked account. The Saweria key is only ever
+// returned masked.
+func (a *API) settingsView(accountID int64, link store.Link) (map[string]any, error) {
+	key, err := a.store.SaweriaKey(accountID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "gagal membaca")
-		return
+		return nil, err
+	}
+	sbToken, _, err := a.store.EnsureSociabuzzToken(accountID)
+	if err != nil {
+		return nil, err
 	}
 	channels, err := a.store.SociabuzzChannels()
 	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"robloxUsername": link.Username, "robloxUserId": link.UserID, "tiktokUsername": link.TikTokUsername,
+		"saweria": key != "", "saweriaMasked": maskKey(key),
+		"sociabuzzToken": sbToken, "sociabuzzChannel": channels[accountID],
+	}, nil
+}
+
+// saveDonationSettings saves one donation card (Saweria or Sociabuzz) without touching the
+// account link. A field that is absent is left alone; an empty string is rejected so a blank
+// box can never wipe a working key.
+func (a *API) saveDonationSettings(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	var in struct {
+		SaweriaKey       *string `json:"saweriaKey"`
+		SociabuzzChannel *string `json:"sociabuzzChannel"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	link, ok, err := a.store.LinkForAccount(acc.ID)
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal membaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"robloxUsername": link.Username, "robloxUserId": link.UserID, "tiktokUsername": link.TikTokUsername,
-		"saweria": key != "", "sociabuzzToken": sbToken, "sociabuzzChannel": channels[acc.ID],
-	})
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "hubungkan akun game dulu")
+		return
+	}
+	if in.SaweriaKey != nil {
+		key := parseSaweriaKey(*in.SaweriaKey)
+		switch {
+		case strings.TrimSpace(*in.SaweriaKey) == "":
+			writeErr(w, http.StatusBadRequest, "tempel URL overlay Saweria dulu")
+			return
+		case key == "":
+			writeErr(w, http.StatusBadRequest, "URL Saweria tidak berisi stream key")
+			return
+		case !reSaweriaKey.MatchString(key):
+			writeErr(w, http.StatusBadRequest, "stream key Saweria tidak valid")
+			return
+		}
+		if _, err := a.store.SetSaweriaKey(acc.ID, key); err != nil {
+			writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
+			return
+		}
+	}
+	if in.SociabuzzChannel != nil {
+		raw := *in.SociabuzzChannel
+		channel := parseSociabuzzChannel(raw)
+		switch {
+		case strings.TrimSpace(raw) == "":
+			writeErr(w, http.StatusBadRequest, "tempel URL overlay Sociabuzz dulu")
+			return
+		case isSociabuzzDashboard(raw):
+			writeErr(w, http.StatusBadRequest, "itu alamat halaman dashboard Sociabuzz, salin URL widget overlay-nya (diawali sociabuzz.com/pro/tribe/)")
+			return
+		case channel == "":
+			writeErr(w, http.StatusBadRequest, "URL Sociabuzz tidak berisi ID kanal")
+			return
+		case !reChannel.MatchString(channel):
+			writeErr(w, http.StatusBadRequest, "id kanal Sociabuzz hanya boleh angka")
+			return
+		}
+		if err := a.store.SetSociabuzzChannel(acc.ID, channel); err != nil {
+			writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
+			return
+		}
+		a.ably.watch(acc.ID, channel)
+	}
+	view, err := a.settingsView(acc.ID, link)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "gagal membaca")
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (a *API) saveStreamerSettings(w http.ResponseWriter, r *http.Request, acc store.Account) {
@@ -390,20 +480,12 @@ func (a *API) saveStreamerSettings(w http.ResponseWriter, r *http.Request, acc s
 		}
 		a.ably.watch(acc.ID, channel)
 	}
-	stored, err := a.store.SaweriaKey(acc.ID)
+	view, err := a.settingsView(acc.ID, store.Link{UserID: userID, Username: name, TikTokUsername: tiktok})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
 		return
 	}
-	sbToken, _, err := a.store.EnsureSociabuzzToken(acc.ID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"robloxUsername": name, "robloxUserId": userID, "tiktokUsername": tiktok,
-		"saweria": stored != "", "sociabuzzToken": sbToken, "sociabuzzChannel": storedChannel(a, acc.ID, channel),
-	})
+	writeJSON(w, http.StatusOK, view)
 }
 
 var robloxClient = &http.Client{Timeout: 8 * time.Second}

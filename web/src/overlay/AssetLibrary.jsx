@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
 import { api, upload } from "../api.js";
 
 const mb = (n) => (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 });
@@ -52,7 +53,7 @@ export default function AssetLibrary({ onPick, selected }) {
     <div className="assets">
       <div className="assets-head">
         <button type="button" className="add-btn" disabled={busy} onClick={() => input.current?.click()}>
-          <span aria-hidden>＋</span> {busy ? "Mengupload…" : "Upload gambar"}
+          <Plus size={16} aria-hidden /> {busy ? "Mengupload…" : "Upload gambar"}
         </button>
         <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden
           onChange={(e) => onFiles([...e.target.files])} />
@@ -74,7 +75,7 @@ export default function AssetLibrary({ onPick, selected }) {
             </button>
             <div className="asset-meta">
               <span className="asset-name">{a.name}</span>
-              <button type="button" className="icon-btn" aria-label={`Hapus ${a.name}`} title="Hapus" onClick={() => remove(a)}>✕</button>
+              <button type="button" className="icon-btn" aria-label={`Hapus ${a.name}`} title="Hapus" onClick={() => remove(a)}><X size={16} /></button>
             </div>
           </div>
         ))}

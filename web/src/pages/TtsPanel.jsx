@@ -1,4 +1,6 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
+import { Check, Headphones, Mic, ShieldBan, Volume2, X, Play, Square } from "lucide-react";
 import { api } from "../api.js";
 
 const LANGS = [["id", "Indonesia"], ["en", "Inggris"], ["", "Semua bahasa"]];
@@ -92,12 +94,12 @@ function VoicePicker({ provider, current, onPick, onClose }) {
     return () => clearTimeout(t);
   }, [q, lang, sort, gender, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="vp-modal" role="dialog" aria-modal="true" aria-labelledby="vp-title">
         <div className="modal-head">
           <h2 id="vp-title">Pilih suara TTS</h2>
-          <button type="button" className="icon-plain" aria-label="Tutup" onClick={onClose}>✕</button>
+          <button type="button" className="icon-plain" aria-label="Tutup" onClick={onClose}><X size={18} /></button>
         </div>
         {eleven && (
           <div className="segmented vp-source">
@@ -140,9 +142,9 @@ function VoicePicker({ provider, current, onPick, onClose }) {
               {v.desc && <p className="vp-desc">{v.desc}</p>}
               <div className="row">
                 <button type="button" className="small ghost" disabled={!v.sample} onClick={() => player.play(v.id, v.sample)}>
-                  {player.playing === v.id ? "■ Stop" : "▶ Contoh"}
+                  {player.playing === v.id ? <><Square size={13} aria-hidden /> Stop</> : <><Play size={14} aria-hidden /> Contoh</>}
                 </button>
-                <button type="button" className="small" onClick={() => onPick(v)}>{current === v.id ? "Dipilih ✓" : "Pilih"}</button>
+                <button type="button" className="small" onClick={() => onPick(v)}>{current === v.id ? <><Check size={14} aria-hidden /> Dipilih</> : "Pilih"}</button>
               </div>
             </div>
           ))}
@@ -153,7 +155,8 @@ function VoicePicker({ provider, current, onPick, onClose }) {
           <span className="vp-credit">Suara dari {PROVIDER[provider]}. Pilih suara yang boleh dipakai untuk siaran.</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -188,7 +191,7 @@ export default function TtsPanel() {
     api("/api/streamer/tts").then(apply).catch((e) => setMsg({ text: e.message, ok: false }));
   }, []);
 
-  if (!set) return <section className="panel"><h2>🔊 TTS donasi</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
+  if (!set) return <section className="panel"><h2><Volume2 size={18} aria-hidden /> TTS donasi</h2>{msg.text ? <p className="note">{msg.text}</p> : <p className="dim">Memuat…</p>}</section>;
 
   const patch = (p) => setSet((s) => ({ ...s, ...p }));
   const voiceOk = Boolean(set.voiceId) && (set.voiceProvider || "fish") === data.provider;
@@ -244,7 +247,7 @@ export default function TtsPanel() {
 
   return (
     <section className="panel">
-      <h2>🔊 TTS donasi</h2>
+      <h2><Volume2 size={18} aria-hidden /> TTS donasi</h2>
       {!data.available && <p className="note">TTS belum aktif di server: {data.provider === "fish" ? "FISH_AUDIO_APIKEY" : "ELEVENLABS_API_KEY"} di .env masih kosong.</p>}
       <div className="tts-grid">
         <div className="tts-col">
@@ -257,7 +260,7 @@ export default function TtsPanel() {
           </label>
 
           <div className="tts-voice">
-            {voiceOk && set.voiceCover ? <img src={set.voiceCover} alt="" /> : <span className="vp-noimg">🎙️</span>}
+            {voiceOk && set.voiceCover ? <img src={set.voiceCover} alt="" /> : <span className="vp-noimg"><Mic size={24} aria-hidden /></span>}
             <div>
               <span className="field-label">Suara · {PROVIDER[data.provider]}</span>
               <b>{voiceOk ? set.voiceName || "Suara pilihan" : "Belum dipilih"}</b>
@@ -320,7 +323,7 @@ export default function TtsPanel() {
 
         <div className="tts-col">
           <div className="tts-box">
-            <b>🧹 Saring kata kasar</b>
+            <b><ShieldBan size={16} aria-hidden /> Saring kata kasar</b>
             <label className="toggle">
               <input type="checkbox" checked={set.defaultFilter} onChange={(e) => patch({ defaultFilter: e.target.checked })} />
               <span>Pakai daftar bawaan ({data.defaultBadWords.length} kata)</span>
@@ -337,11 +340,11 @@ export default function TtsPanel() {
           </div>
 
           <div className="tts-box">
-            <b>🎧 Coba dengarkan</b>
+            <b><Headphones size={16} aria-hidden /> Coba dengarkan</b>
             <p className="dim tts-hint">Membacakan format bacaan kamu dengan contoh donasi: <b>budi</b>, <b>Rp50.000</b>, pesan “Semangat terus streamingnya bang!”. Memakai suara, kecepatan, volume, dan filter di panel ini, walau belum disimpan.</p>
             <div className="row">
               <button type="button" onClick={player.playing === "preview" ? player.stop : listen} disabled={busy === "listen" || !data.available}>
-                {busy === "listen" ? "Membuat suara…" : player.playing === "preview" ? "■ Stop" : "▶ Dengarkan"}
+                {busy === "listen" ? "Membuat suara…" : player.playing === "preview" ? <><Square size={13} aria-hidden /> Stop</> : <><Play size={14} aria-hidden /> Dengarkan</>}
               </button>
             </div>
             {heard && <p className="tts-heard">“{heard}”</p>}

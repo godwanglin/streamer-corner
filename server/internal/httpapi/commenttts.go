@@ -66,7 +66,7 @@ func (s *commentTTSSettings) clean() error {
 	if !strings.Contains(s.Template, "{pesan}") {
 		return errors.New("format bacaan harus memuat {pesan}")
 	}
-	s.Gap = clamp(s.Gap, 3, 120)
+	s.Gap = clamp(s.Gap, 0, 120) // 0: read one after another, the overlay queues them
 	s.PerUser = clamp(s.PerUser, 0, 3600)
 	s.MaxChars = clamp(s.MaxChars, 20, 200)
 	s.MinChars = clamp(s.MinChars, 1, 20)
@@ -206,6 +206,9 @@ func (a *API) startCommentTTS() {
 	a.comments = cr
 	go func() {
 		for m := range a.live.comments {
+			if a.music != nil {
+				a.music.take(m) // "!play …" requests; never blocks
+			}
 			cr.take(m)
 		}
 	}()

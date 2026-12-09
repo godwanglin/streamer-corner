@@ -208,9 +208,11 @@ func (s *Store) SaveAccountLink(accountID int64, l Link) error {
 	}
 	// Read the secrets first: the DELETE below removes the only row that holds them, so a
 	// lookup after it always comes back empty and the next page load mints a new token.
-	var saweriaKey, sociabuzzToken string
-	err = tx.QueryRow(`SELECT COALESCE(saweria_key,''), COALESCE(sociabuzz_token,'') FROM links WHERE account_id=?`, accountID).
-		Scan(&saweriaKey, &sociabuzzToken)
+	// The Sociabuzz channel lives in the same row, so it is carried over too (it used to be
+	// dropped here, which emptied the channel on every Simpan).
+	var saweriaKey, sociabuzzToken, sociabuzzChannel string
+	err = tx.QueryRow(`SELECT COALESCE(saweria_key,''), COALESCE(sociabuzz_token,''), COALESCE(sociabuzz_channel,'') FROM links WHERE account_id=?`, accountID).
+		Scan(&saweriaKey, &sociabuzzToken, &sociabuzzChannel)
 	if err == sql.ErrNoRows {
 		err = nil
 	}
@@ -220,9 +222,9 @@ func (s *Store) SaveAccountLink(accountID int64, l Link) error {
 	if _, err := tx.Exec(`DELETE FROM links WHERE account_id=? OR user_id=?`, accountID, l.UserID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO links (user_id, username, tiktok_username, updated_at, account_id, saweria_key, sociabuzz_token)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		l.UserID, l.Username, l.TikTokUsername, time.Now().UnixMilli(), accountID, saweriaKey, sociabuzzToken)
+	_, err = tx.Exec(`INSERT INTO links (user_id, username, tiktok_username, updated_at, account_id, saweria_key, sociabuzz_token, sociabuzz_channel)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		l.UserID, l.Username, l.TikTokUsername, time.Now().UnixMilli(), accountID, saweriaKey, sociabuzzToken, sociabuzzChannel)
 	if isUniqueErr(err) {
 		return ErrTaken
 	}
