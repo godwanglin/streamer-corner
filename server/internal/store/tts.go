@@ -25,7 +25,10 @@ func (s *Store) migrateTTS() error {
 	if err := s.migrateMusic(); err != nil {
 		return err
 	}
-	return s.migrateLiveTriggers()
+	if err := s.migrateLiveTriggers(); err != nil {
+		return err
+	}
+	return s.migrateLiveLog()
 }
 
 // TTSSettings returns the saved settings, or nil when the account never saved any.

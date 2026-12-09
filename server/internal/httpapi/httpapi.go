@@ -58,6 +58,7 @@ func New(cfg config.Config, s *store.Store, b *bridge.Bridge) *API {
 	go a.ttsJanitor()
 	a.startGiftForwarding()
 	a.startLiveTriggers()
+	a.startLiveLog()
 	a.startMusic()
 	a.startCommentTTS()
 	a.ably = a.ablyWatcher()
@@ -143,6 +144,7 @@ func (a *API) routes() {
 	a.mux.HandleFunc("POST /api/links", a.requireAdmin(a.saveLink))
 	a.mux.HandleFunc("DELETE /api/links/{userId}", a.requireAdmin(a.deleteLink))
 	a.mux.HandleFunc("POST /api/test-gift", a.requireAdmin(a.testGift))
+	a.mux.HandleFunc("GET /api/admin/live-logs", a.requireAdmin(a.adminLiveLogs))
 }
 
 func (a *API) withCORS(next http.Handler) http.Handler {

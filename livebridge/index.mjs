@@ -8,7 +8,7 @@
 import { createInterface } from "node:readline";
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from "tiktok-live-connector";
 
-const watches = new Map(); // account -> { user, conn, timer, tries, stopped }
+const watches = new Map(); // account -> { user, conn, timer, check, tries, stopped }
 
 // TikTok answers DEVICE_BLOCKED when it decides this server connects too often. That is about
 // this machine, not one streamer, so every account waits it out together, longer each time.
@@ -58,6 +58,51 @@ const who = (u) => ({
 function status(account, state, detail = "") {
   send({ account, type: "status", state, detail: str(detail, 200) });
 }
+// something worth a line in the admin history (no names: room ids are cut to their last digits)
+const note = (account, text) => send({ account, type: "note", detail: str(text, 200) });
+const tail = (id) => (id ? "..." + String(id).slice(-6) : "?");
+
+// Which room is the streamer live in right now? The connector looks at the profile's HTML first,
+// and TikTok sometimes serves that from a cache that still names the previous broadcast, so the
+// reader sat in an old, silent room. The api-live answer is current. One small request: not a
+// websocket and not a signed call. Returns { roomId, live } with live null when unclear.
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+async function lookRoom(user) {
+  const r = await fetch(`https://www.tiktok.com/api-live/user/room/?aid=1988&uniqueId=${encodeURIComponent(user)}&sourceType=54`, {
+    headers: { "user-agent": UA, accept: "application/json" },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error(`room lookup ${r.status}`);
+  const d = await r.json();
+  const st = num(d?.data?.liveRoom?.status);
+  return { roomId: str(d?.data?.user?.roomId, 30), live: st === 2 ? true : st === 4 ? false : null };
+}
+
+// While reading, look again every few minutes: a new broadcast (another room) or one TikTok says
+// has ended means this connection is stale, so drop it and connect afresh.
+const ROOM_CHECK = 4 * 60000;
+function checkRoom(account, w, conn, roomId) {
+  clearTimeout(w.check);
+  w.check = setTimeout(async () => {
+    if (w.conn !== conn || w.stopped) return;
+    let look = null;
+    try { look = await lookRoom(w.user); } catch { /* unclear: keep reading, look again later */ }
+    if (w.conn !== conn || w.stopped) return;
+    if (look?.live === false) {
+      note(account, `TikTok bilang live di room ${tail(roomId)} sudah selesai: lepas dan cek ulang`);
+    } else if (look?.live && look.roomId && roomId && look.roomId !== roomId) {
+      note(account, `live baru di room ${tail(look.roomId)}, pembaca masih di room lama ${tail(roomId)}: pindah`);
+    } else {
+      checkRoom(account, w, conn, roomId);
+      return;
+    }
+    w.conn = null; // the DISCONNECTED handler leaves this one to us
+    try { conn.disconnect(); } catch { /* already closed */ }
+    w.tries = 0;
+    status(account, "connecting", "");
+    schedule(account, w, 3000 + Math.floor(Math.random() * 3000));
+  }, ROOM_CHECK + Math.floor(Math.random() * 60000));
+}
 
 function schedule(account, w, ms) {
   clearTimeout(w.timer);
@@ -73,6 +118,16 @@ async function connect(account) {
     return;
   }
   status(account, "connecting");
+  let look = null;
+  try { look = await lookRoom(w.user); } catch { /* the connector looks it up itself */ }
+  if (w.stopped || watches.get(account) !== w) return;
+  if (look?.live === false) {
+    // not live: no need to open (and sign) a connection at all
+    status(account, "offline", "");
+    w.offline = (w.offline || 0) + 1;
+    schedule(account, w, OFFLINE_WAIT[Math.min(w.offline - 1, OFFLINE_WAIT.length - 1)] + Math.floor(Math.random() * 30000));
+    return;
+  }
   const conn = new TikTokLiveConnection(w.user, {
     enableExtendedGiftInfo: false,
     processInitialData: false,
@@ -106,12 +161,14 @@ async function connect(account) {
   conn.on(WebcastEvent.EMOTE, (d) => ev("emote", who(d.user)));
   conn.on(WebcastEvent.ROOM_USER, (d) => ev("viewers", { viewers: num(d.total ?? d.viewerCount) }));
   conn.on(WebcastEvent.STREAM_END, () => {
+    clearTimeout(w.check);
     status(account, "offline", "live selesai");
     try { conn.disconnect(); } catch { /* already closed */ }
   });
   conn.on(ControlEvent.DISCONNECTED, () => {
     if (w.conn !== conn || w.stopped) return;
     w.conn = null;
+    clearTimeout(w.check);
     // live ended or the socket dropped: check again soon, slower when it keeps dropping right
     // after connecting (hammering TikTok with reconnects is what gets a device blocked)
     if (Date.now() - (w.upAt || 0) > 60000) w.tries = 0;
@@ -125,7 +182,7 @@ async function connect(account) {
     // a connect that never answers would leave this account waiting forever
     let watchdog;
     const state = await Promise.race([
-      conn.connect(),
+      conn.connect(look?.live && look.roomId ? look.roomId : undefined),
       new Promise((_, reject) => {
         watchdog = setTimeout(() => reject(new Error("connect timeout")), 60000);
       }),
@@ -138,7 +195,9 @@ async function connect(account) {
     w.upAt = Date.now();
     w.offline = 0;
     blocks = 0;
-    status(account, "live", str(state?.roomId, 30));
+    const roomId = str(state?.roomId || look?.roomId, 30);
+    status(account, "live", roomId);
+    checkRoom(account, w, conn, roomId);
   } catch (e) {
     if (w.conn === conn) w.conn = null;
     try { conn.disconnect(); } catch { /* never connected */ }
@@ -197,6 +256,7 @@ function unwatch(account) {
   if (!w) return;
   w.stopped = true;
   clearTimeout(w.timer);
+  clearTimeout(w.check);
   try { w.conn?.disconnect(); } catch { /* already closed */ }
   w.conn = null;
   watches.delete(account);

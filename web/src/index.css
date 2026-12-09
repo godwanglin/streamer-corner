@@ -1124,3 +1124,19 @@ html.overlay-mode::-webkit-scrollbar { display: none; }
 .theme-swatch.standard i:nth-child(2) { height: 45%; background: #262b36; }
 .theme-swatch.standard i:nth-child(3) { height: 90%; background: #1f2430; }
 html { transition: background-color 0.3s; }
+
+/* admin: live reader log (/admin/live-logs) */
+.ll-scroll { overflow-x: auto; }
+.ll-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.ll-head select { width: auto; min-width: 12rem; }
+.ll-dim { color: var(--text-soft); font-size: 0.8em; }
+.ll-time { white-space: nowrap; }
+.ll-warn { color: #f3b07a; font-weight: 700; }
+.ll-more { margin-top: 0.8rem; }
+.ll-state { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-weight: 700; font-size: 0.85rem; }
+.ll-state i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.ll-state.ok { color: #8fe39a; }
+.ll-state.wait { color: #8fb8ff; }
+.ll-state.idle { color: var(--text-soft); }
+.ll-state.bad { color: #ff8a80; }
+.ll-state.info { color: #f3d27a; }

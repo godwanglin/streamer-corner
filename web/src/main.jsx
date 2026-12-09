@@ -7,6 +7,7 @@ import Login from "./pages/Login.jsx";
 import Settings from "./pages/Settings.jsx";
 import Interactions from "./pages/Interactions.jsx";
 import AdminDashboard from "./pages/AdminDashboard.jsx";
+import LiveLogs from "./pages/LiveLogs.jsx";
 import Overlays from "./pages/Overlays.jsx";
 import Live from "./pages/Live.jsx";
 
@@ -47,6 +48,14 @@ function Panel() {
             element={
               <RequireAuth admin>
                 <AdminDashboard />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/live-logs"
+            element={
+              <RequireAuth admin>
+                <LiveLogs />
               </RequireAuth>
             }
           />

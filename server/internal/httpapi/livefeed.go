@@ -42,7 +42,8 @@ type liveEvent struct {
 
 type liveFeed struct {
 	user       string
-	logged     string // last reader state written to the server log (see logLiveState)
+	logged     string // last reader state (and room) written to the log (see logLiveState)
+	lastEvent  int64  // unix ms of the last comment, gift, tap, ... from TikTok
 	state      string // connecting | live | offline | error | stopped
 	detail     string
 	since      int64
@@ -84,10 +85,11 @@ type liveHub struct {
 	gifts    chan liveGiftMsg // every gift, for the game
 	comments chan commentMsg  // every comment, for comment TTS
 	triggers chan triggerMsg  // follows, shares, taps, ... for the live triggers
+	logs     chan liveLogMsg  // reader history, for /admin/live-logs
 }
 
 func newLiveHub() *liveHub {
-	h := &liveHub{feeds: map[int64]*liveFeed{}, gifts: make(chan liveGiftMsg, 2048), comments: make(chan commentMsg, 512), triggers: make(chan triggerMsg, 1024)}
+	h := &liveHub{feeds: map[int64]*liveFeed{}, gifts: make(chan liveGiftMsg, 2048), comments: make(chan commentMsg, 512), triggers: make(chan triggerMsg, 1024), logs: make(chan liveLogMsg, 256)}
 	h.dir = os.Getenv("LIVEBRIDGE_DIR")
 	if h.dir == "" {
 		h.dir = filepath.Join("..", "livebridge")
@@ -244,8 +246,9 @@ func (h *liveHub) read(cmd *exec.Cmd, stdout io.Reader) {
 		return
 	}
 	log.Printf("livebridge berhenti (%v), jalan lagi dalam %s", err, liveRestartIn)
-	for _, f := range h.feeds {
+	for id, f := range h.feeds {
 		f.state, f.detail = "error", "pembaca live dimulai ulang"
+		h.logState(id, f, f.state, f.detail)
 		f.changed()
 	}
 	time.AfterFunc(liveRestartIn, func() {
@@ -292,9 +295,16 @@ func (h *liveHub) handle(line []byte) {
 		default: // the triggers are behind: this one is skipped
 		}
 	}
+	if head.Type != "status" && head.Type != "note" {
+		f.lastEvent = time.Now().UnixMilli()
+	}
 	switch head.Type {
 	case "join", "subscribe", "emote":
 		return // only for the triggers, not the panel's feed
+	case "note":
+		// something the reader did on its own (e.g. moved to a new room): history only
+		h.logState(head.Account, f, "info", head.Detail)
+		return
 	case "status":
 		if head.State == "live" {
 			// a new broadcast starts the counts over; a reconnect to the same one keeps them
@@ -308,7 +318,7 @@ func (h *liveHub) handle(line []byte) {
 				f.since = time.Now().UnixMilli()
 			}
 		}
-		f.logged = logLiveState(head.Account, f.user, f.logged, head.State, head.Detail)
+		h.logState(head.Account, f, head.State, head.Detail)
 		f.state, f.detail = head.State, shorten(head.Detail, 200)
 		if head.State == "blocked" || head.State == "limited" {
 			if until, err := strconv.ParseInt(head.Detail, 10, 64); err == nil && until >= h.blocked {
@@ -429,6 +439,7 @@ func (h *liveHub) janitor() {
 			if time.Since(f.lastViewer) > liveIdle {
 				h.send(map[string]any{"op": "unwatch", "account": id})
 				f.state = "stopped"
+				h.logState(id, f, "stopped", "")
 				f.changed()
 				delete(h.feeds, id)
 			}
@@ -556,13 +567,38 @@ func (p *prefixWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+type liveLogMsg = store.LiveLog
+
+// logState records a reader state change: in the server log and, for the admin page, in the
+// history (written by a goroutine, see startLiveLog). Call with h.mu held.
+func (h *liveHub) logState(account int64, f *liveFeed, state, detail string) {
+	var e *liveLogMsg
+	f.logged, e = logLiveState(account, f.user, f.logged, state, detail)
+	if e == nil {
+		return
+	}
+	select {
+	case h.logs <- *e:
+	default: // the history is behind: the server log still has it
+	}
+}
+
 // logLiveState writes a reader's state to the server log when it really changes (live, not live,
-// error, blocked), so a streamer's "my live is not read" can be traced afterwards. "connecting"
-// is skipped (it comes before every look). Only the account number goes in: never the TikTok
-// name, viewers or comments. It returns the state now on record.
-func logLiveState(account int64, user, logged, state, detail string) string {
-	if state == "connecting" || state == logged {
-		return logged
+// error, blocked, or live in another room), so a streamer's "my live is not read" can be traced
+// afterwards. "connecting" is skipped (it comes before every look). Only the account number and
+// the last digits of the room go in: never the TikTok name, viewers or comments. It returns the
+// state now on record and the entry written (nil when nothing changed).
+func logLiveState(account int64, user, logged, state, detail string) (string, *liveLogMsg) {
+	if state == "connecting" {
+		return logged, nil
+	}
+	room := ""
+	if state == "live" {
+		room = roomTail(detail)
+	}
+	key := state + ":" + room
+	if state != "info" && key == logged {
+		return logged, nil
 	}
 	note := ""
 	switch state {
@@ -570,19 +606,45 @@ func logLiveState(account int64, user, logged, state, detail string) string {
 		note = "membaca live"
 	case "offline":
 		note = "tidak sedang live"
+		if detail != "" {
+			note = shorten(detail, 60)
+		}
+	case "stopped":
+		note = "berhenti dibaca (panel/game tidak membuka)"
 	case "blocked", "limited":
 		if ms, err := strconv.ParseInt(detail, 10, 64); err == nil {
 			note = "jeda sampai " + time.UnixMilli(ms).Format("15:04")
 		}
-	case "error":
+	case "error", "info":
 		d := reAtName.ReplaceAllString(detail, "<akun>")
 		if user != "" {
 			d = strings.ReplaceAll(d, user, "<akun>")
 		}
-		note = shorten(d, 120)
+		note = shorten(d, 160)
 	}
-	log.Printf("live akun %d: %s (%s)", account, state, note)
-	return state
+	if room != "" {
+		log.Printf("live akun %d: %s (%s, room ...%s)", account, state, note, room)
+	} else {
+		log.Printf("live akun %d: %s (%s)", account, state, note)
+	}
+	if state == "info" {
+		key = logged // a note is not a state
+	}
+	return key, &liveLogMsg{At: time.Now().UnixMilli(), AccountID: account, State: state, Note: note, Room: room}
+}
+
+// roomTail keeps the last 6 digits of a TikTok room id: enough to tell two broadcasts apart.
+func roomTail(id string) string {
+	id = strings.TrimSpace(id)
+	for _, c := range id {
+		if c < '0' || c > '9' {
+			return ""
+		}
+	}
+	if len(id) > 6 {
+		id = id[len(id)-6:]
+	}
+	return id
 }
 
 var reAtName = regexp.MustCompile(`@[A-Za-z0-9._]+`)
