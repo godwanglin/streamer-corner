@@ -37,29 +37,30 @@ Panel streamer untuk game Roblox: gift TikTok LIVE dan donasi (Saweria / Sociabu
   - Tema ada di `theme.js`. Tema "blox" adalah gaya Blox Vacuum.
 - `livebridge/`: Node (`tiktok-live-connector` 2.5.0). Proses ini dijalankan server Go dan berkomunikasi lewat stdin/stdout JSON per baris, untuk membaca TikTok LIVE (gift, komentar, like, follow, share, penonton).
 
-## Bagian yang masih khusus Blox Vacuum (target pekerjaan "multi-game")
-- **Satu game per server:** `ROBLOX_UNIVERSE_ID` dan `ROBLOX_API_KEY` diatur global di `.env`. Universe Blox Vacuum = 10782139455.
-- **Daftar aksi game di-hardcode** di `server/internal/httpapi/accounts.go` (`gameActions`: Kotoran, Helper, Boost2/3, WinAdd/WinRemove, Jail/Unjail, Flood, ResetDirt). Komentarnya: "Keep in sync with ReplicatedStorage.BloxVacuum.Config.Gifts". Parameter aksi tersimpan di kolom DB bernama `kotoran`, warisan nama lama.
-- **Status game:** `/api/game/state` mengirim `wins`, `target`, dan `jailEnds`, yang dipakai widget overlay "Panel WIN" dan "Timer kurungan". Keduanya khusus Blox Vacuum.
-- **Nama dan branding:** "Blox Vacuum" muncul di `web/index.html`, `Layout.jsx`, `Login.jsx`, dan `theme.js`.
-- **Topic dan antrean Roblox** (`BloxGift`, `BloxGiftQueue`) memakai nama tetap.
-- **Akun:** tiap akun panel menautkan satu nama Roblox dan satu nama TikTok. Belum ada konsep "game mana".
-- **Sisi game:** di place Blox Vacuum (bukan di repo ini) ada `ServerScriptService.GiftBridge` (presence heartbeat, MessagingService, long-poll, antrean MemoryStore, dedup, ack). Gift diteruskan ke `ServerStorage.RunGift`, lalu ke `DirtService`. Game lain butuh script bridge setara. Idealnya script itu dijadikan modul generik yang bisa dipasang di game mana pun.
+## Multi-game (sudah jalan)
+- **Katalog game** ada di `server/internal/httpapi/games.go`: Blox Vacuum (`bloxvacuum`, default, universe 10782139455) dan Mount Hihu (`mounthihu`, universe 10778510408, place 139325127695587). Aksi Mount Hihu mencerminkan `ServerStorage.InteractionSystem.Config.Effects`.
+- **Aturan per game:** Blox Vacuum tetap memakai tabel lama `interactions` dan `live_triggers`. Game lain memakai `game_interactions` dan `game_live_triggers`. Endpoint panel memakai `?game=<id>`; tanpa parameter artinya Blox Vacuum.
+- **Routing gift** mengikuti game yang sedang dimainkan streamer (dari presence). Tes panel ditolak kalau streamer ada di game lain atau gift belum diatur.
+- **Mount Hihu** memakai long-poll khusus `/api/game/mounthihu/presence|poll|ack` dengan `X-Bridge-Key`, plus session per login supaya gift dari sesi lama tidak terkirim lagi. Belum ada publish MessagingService untuk Mount Hihu.
+- **Data ke Roblox:** nama penonton TikTok tidak dikirim ke game, baik Blox Vacuum maupun Mount Hihu. Poll Mount Hihu hanya mengirim data aksi.
+- **Sisi Roblox Mount Hihu:** `ServerStorage.InteractionSystem.Server.BridgeServer`, dipanggil dari `InteractionLoader`, meneruskan ke `InteractionService.request` dan mengikuti toggle INTERACTION. Secret Studio/Creator Dashboard: `streamer_bridge`. Di Studio memakai JobId palsu `studio-<GUID>`. Perubahan Studio ini **belum di-publish**.
+- **Masih khusus Blox Vacuum:** status overlay `wins`/`target`/`jailEnds`, topic `BloxGift`, antrean `BloxGiftQueue`, serta `ROBLOX_UNIVERSE_ID`/`ROBLOX_API_KEY` global.
 
 ## Status saat ini (2026-12-15)
-- Branch `panel-music-triggers-theme`, commit terakhir `68e7b1c`, belum di-merge ke `main`. Remote `origin` = GitHub `godwanglin/streamer-corner`.
-- **Belum di-commit:** jalur Euler Stream WebSocket di `livebridge/euler.mjs` dan `livebridge/index.mjs`. User minta **jangan commit dulu**.
+- Branch `panel-music-triggers-theme`, sudah di-push ke GitHub `godwanglin/streamer-corner`, belum di-merge ke `main`. Multi-game, live triggers per game, dan autosave aturan gift ada di commit `b638ed3`.
+- **Jalur Euler Stream WebSocket** (`livebridge/euler.mjs` dan `livebridge/index.mjs`) sudah di-commit atas permintaan user.
   - Aktif lewat `LIVEBRIDGE_MODE=euler`. Euler yang menyambung ke TikTok, jadi IP VPS gak terlihat. Key yang dipakai adalah `LIVEBRIDGE_SIGN_KEY`, yang diisi server dari `EULER_API_KEY`.
   - Fallback otomatis ke jalur langsung selama 30 menit setelah 3 kali gagal tersambung atau saat Euler menolak. Perpindahannya dicatat di `/admin/live-logs`.
   - Sudah dites di lokal pada live sungguhan: komentar, gift, like, penonton masuk, jumlah penonton (`viewerCount`), dan share terbaca dengan benar. Follow dikenali dari `displayType` `pm_main_follow…` atau `action` = 1. Fallback juga sudah dites.
   - Paket Euler gratis: 1.500 request per hari, 25 WebSocket bersamaan. Tiap kali menyambung lewat Euler memakai 1 request, jadi cek ringan `api-live` dijalankan dulu.
+- Database lokal sudah dimigrasi ke skema multi-game. Backup sebelum migrasi: `server/data/bridge.db.bak-premultigame`.
 - **Produksi:** https://streamer.devnuby.id, di VPS alias `aidev` (`ssh -F ~/.ssh_tmp/config aidev`), folder `/www/wwwroot/streamer.devnuby.id`, systemd unit `streamerpanel`, `.env` VPS dengan chmod 600.
   - Deploy:
     1. Cross-build: `cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ../deploy-streamerpanel ./cmd/streamerpanel`.
     2. Tar binary, `web/dist`, `server/internal`, `server/cmd`, `web/src`, dan `livebridge/*.mjs`.
     3. `scp` ke `/tmp` di VPS.
     4. Backup binary lama ke `/tmp/streamerpanel.prev`, tukar file, lalu `systemctl restart streamerpanel`.
-  - Produksi belum memakai mode Euler.
+  - Produksi belum memakai mode Euler dan belum menerima update multi-game. Sebelum deploy, backup DB produksi karena startup akan menambah kolom/tabel.
 - Sisa folder lama `C:\dev\RobloxWorks\BloxVacuum\StreamerPanel` masih ada dan sudah gak dipakai. Isinya database lama dan `webhooks.log`. Hapus hanya kalau user setuju.
 
 ## Menjalankan lokal
