@@ -256,7 +256,7 @@ func (b *Bridge) dispatch(now time.Time, tick bool) time.Time {
 
 func batchGift(g store.Gift) roblox.BatchGift {
 	return roblox.BatchGift{
-		TrxID: g.TrxID, UserID: g.UserID, Username: g.Username, Sender: g.Sender,
+		TrxID: g.TrxID, UserID: g.UserID, Username: g.Username,
 		Gift: g.GiftName, Action: g.Action, Value: g.Value, Coins: g.Coins, Amount: g.Amount,
 	}
 }

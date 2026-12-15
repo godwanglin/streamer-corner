@@ -24,6 +24,9 @@ type Interaction struct {
 	GiftName string `json:"giftName"`
 	Action   string `json:"action"`
 	Value    int    `json:"value"` // the action's amount (dirt, seconds); 0 = game default. Column: kotoran
+	// Power is the kick strength for games that have one; 0 = the game's own. Saved for games
+	// other than Blox Vacuum (game_interactions), which has no action with a power.
+	Power float64 `json:"power,omitempty"`
 }
 
 var (

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, CloudCheck, Heart, LoaderCircle, LogIn, MessageSquareText, Plus, Share2, Smile, Sparkles, Star, Trash2, UserPlus, Users } from "lucide-react";
 import { api } from "../api.js";
-import { ActionSelect, ParamInput } from "../components/Dropdown.jsx";
+import { ActionSelect, ParamInput, PowerInput } from "../components/Dropdown.jsx";
 import { Button } from "../components/Button.jsx";
 
 // Everything a viewer does in the LIVE besides gifts, each able to run a game action. The
@@ -35,7 +35,8 @@ function NumberBox({ value, min, max, unit, onChange, label }) {
   );
 }
 
-export default function LiveTriggers({ actions, online }) {
+export default function LiveTriggers({ gameId = "bloxvacuum", gameName = "game", follow = false, onPending, actions, online }) {
+  const q = `?game=${encodeURIComponent(gameId)}`;
   const [items, setItems] = useState(null);
   const [save, setSave] = useState("saved");
   const [msg, setMsg] = useState({ text: "", ok: true });
@@ -50,11 +51,13 @@ export default function LiveTriggers({ actions, online }) {
   const savedKey = useRef("");
 
   useEffect(() => {
-    api("/api/streamer/live-triggers").then((r) => {
+    api(`/api/streamer/live-triggers${q}`).then((r) => {
       setItems(r.items);
       savedKey.current = JSON.stringify(r.items);
     }).catch((e) => setMsg({ text: e.message, ok: false }));
-  }, []);
+  }, [q]);
+
+  useEffect(() => { onPending?.(Boolean(items && JSON.stringify(items) !== savedKey.current)); }, [items, save, onPending]);
 
   // saved by itself a moment after the last change
   useEffect(() => {
@@ -62,7 +65,7 @@ export default function LiveTriggers({ actions, online }) {
     setSave("saving");
     const t = setTimeout(async () => {
       try {
-        await api("/api/streamer/live-triggers", { method: "PUT", body: { items } });
+        await api(`/api/streamer/live-triggers${q}`, { method: "PUT", body: { items } });
         // what was sent counts as saved; the list is not replaced, so a word being typed keeps
         // its spaces until the next load shows the cleaned one
         savedKey.current = JSON.stringify(items);
@@ -74,7 +77,7 @@ export default function LiveTriggers({ actions, online }) {
       }
     }, 700);
     return () => clearTimeout(t);
-  }, [items]);
+  }, [items, q]);
 
   const actionOf = (id) => actions.find((a) => a.id === id);
   const patch = (id, p) => setItems((list) => list.map((t) => (t.id === id ? { ...t, ...p } : t)));
@@ -82,8 +85,8 @@ export default function LiveTriggers({ actions, online }) {
     const meta = kindOf(k);
     const id = Math.random().toString(36).slice(2, 10);
     setItems((list) => [...list, {
-      id, kind: k, on: true, action: "Kotoran", value: 0, cooldown: meta.cooldown ?? 0,
-      ...(meta.every ? { every: meta.every.def } : {}), ...(meta.word ? { word: "!banjir" } : {}),
+      id, kind: k, on: true, action: actions.some((a) => a.id === "Kotoran") ? "Kotoran" : actions[0].id, value: 0, power: 0, cooldown: meta.cooldown ?? 0,
+      ...(meta.every ? { every: meta.every.def } : {}), ...(meta.word ? { word: gameId === "bloxvacuum" ? "!banjir" : "!efek" } : {}),
     }]);
     setPicking(false);
     setOpen((o) => new Set(o).add(id)); // a new rule opens, ready to set
@@ -91,8 +94,8 @@ export default function LiveTriggers({ actions, online }) {
   };
   const test = async (t) => {
     try {
-      await api("/api/streamer/live-triggers/test", { method: "POST", body: { id: t.id } });
-      setMsg({ text: `Tes "${kindOf(t.kind)?.label}" dikirim ke game.`, ok: true });
+      await api(`/api/streamer/live-triggers/test${q}`, { method: "POST", body: { id: t.id } });
+      setMsg({ text: `Tes "${kindOf(t.kind)?.label}" masuk antrean ${gameName}.`, ok: true });
     } catch (e) {
       setMsg({ text: e.message, ok: false });
     }
@@ -102,7 +105,7 @@ export default function LiveTriggers({ actions, online }) {
   const dirty = JSON.stringify(items) !== savedKey.current;
 
   return (
-    <section className="panel">
+    <section className="panel gift-panel">
       <div className="panel-head trig-head">
         <h2><Sparkles size={18} aria-hidden /> Interaksi live lainnya <span className="count">{items.length}</span></h2>
         <span className={"autosave " + (save === "error" ? "err" : save === "saving" ? "busy" : "ok")}>
@@ -129,10 +132,9 @@ export default function LiveTriggers({ actions, online }) {
       )}
 
       {items.length === 0 && !picking && (
-        <div className="empty-state">
-          <div className="empty-icon" aria-hidden><Sparkles size={34} /></div>
-          <b>Belum ada interaksi lain</b>
-          <span className="dim">Klik “Tambah” lalu pilih misalnya Follow atau Tap-tap.</span>
+        <div className="empty-state compact">
+          <div className="empty-icon" aria-hidden><Sparkles size={24} /></div>
+          <span><b>Belum ada interaksi lain</b><span className="dim">Klik “Tambah”, lalu pilih misalnya Follow atau Tap-tap.</span></span>
         </div>
       )}
 
@@ -145,7 +147,8 @@ export default function LiveTriggers({ actions, online }) {
           const when = t.kind === "like" ? `Setiap ${num(t.every)} tap`
             : t.kind === "viewers" ? `Saat ${num(t.every)} penonton`
             : t.kind === "keyword" ? `Komentar berisi “${t.word || "…"}”` : meta.label;
-          const amount = act?.param ? ` ${num(t.value || act.param.default)} ${act.param.unit}` : "";
+          const amount = (act?.param ? (follow && !t.value ? " · ikut game" : ` ${num(t.value || act.param.default)} ${act.param.unit}`) : "")
+            + (act?.power && t.power ? ` · power ${String(t.power).replace(".", ",")}` : "");
           const actName = (act?.label || t.action).replace(/^[^\p{L}\p{N}]+/u, "");
           return (
             <div className={"trig-row" + (t.on ? "" : " off") + (isOpen ? " open" : "")} key={t.id}>
@@ -173,14 +176,15 @@ export default function LiveTriggers({ actions, online }) {
                   {meta.word && (
                     <div className="trig-field">
                       <span className="field-label">Kata di komentar</span>
-                      <input className="trig-word" maxLength={30} value={t.word ?? ""} placeholder="!banjir" onChange={(e) => patch(t.id, { word: e.target.value })} />
+                      <input className="trig-word" maxLength={30} value={t.word ?? ""} placeholder={gameId === "bloxvacuum" ? "!banjir" : "!efek"} onChange={(e) => patch(t.id, { word: e.target.value })} />
                     </div>
                   )}
                   <div className="trig-field trig-effect">
                     <span className="field-label">Efek di game</span>
                     <div className="trig-effect-row">
-                      <ActionSelect compact actions={actions} value={t.action} onChange={(action) => patch(t.id, { action, value: 0 })} />
-                      {act?.param && <ParamInput key={t.action} compact param={act.param} value={t.value ?? 0} onChange={(value) => patch(t.id, { value })} />}
+                      <ActionSelect compact actions={actions} value={t.action} onChange={(action) => patch(t.id, { action, value: 0, power: 0 })} />
+                      {act?.param && <ParamInput key={t.action} compact param={act.param} value={t.value ?? 0} follow={follow} onChange={(value) => patch(t.id, { value })} />}
+                      {act?.power && <PowerInput key={t.action + "-power"} compact power={act.power} value={t.power ?? 0} onChange={(power) => patch(t.id, { power })} />}
                     </div>
                   </div>
                   <div className="trig-field">

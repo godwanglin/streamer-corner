@@ -168,3 +168,11 @@
 [data-theme="standard"] .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-soft); }
 [data-theme="standard"] .btn-ghost:hover:not(:disabled) { background: rgba(148, 163, 184, 0.1); color: var(--text); }
 [data-theme="standard"] .btn-link { background: none; color: var(--accent); }
+
+/* warning notes: a dark amber note instead of the game's bright yellow card */
+[data-theme="standard"] .banner {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  box-shadow: none;
+}

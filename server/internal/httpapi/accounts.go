@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"regexp"
@@ -36,6 +37,15 @@ type GameAction struct {
 	Detail string `json:"detail"`
 	// Param is the one number the streamer may set for this action; nil = nothing to set.
 	Param *ActionParam `json:"param,omitempty"`
+	// Power is a second, decimal setting (kick strength in Mount Hihu); nil = none.
+	Power *PowerParam `json:"power,omitempty"`
+}
+
+// PowerParam is a decimal strength with one digit after the point. 0 sent = the game's own.
+type PowerParam struct {
+	Default float64 `json:"default"`
+	Min     float64 `json:"min"`
+	Max     float64 `json:"max"`
 }
 
 // ActionParam is a per-gift amount: dirt for Kotoran, seconds for Bantuan Maskot.
@@ -49,16 +59,16 @@ type ActionParam struct {
 
 // Keep in sync with ReplicatedStorage.BloxVacuum.Config.Gifts.
 var gameActions = []GameAction{
-	{"Kotoran", "💩 Kotoran", "kotoran muncul di sekitar streamer", &ActionParam{5000, 100, 1_000_000, "kotoran"}},
-	{"Helper", "🦸 Bantuan Maskot", "maskot ikut bersihin", &ActionParam{5, 1, 300, "detik"}},
-	{"Boost2", "⚡ Boost x2", "vacuum 2x lebih kuat selama 30 dtk", nil},
-	{"Boost3", "🔥 Boost x3", "vacuum 3x lebih kuat selama 30 dtk", nil},
-	{"WinAdd", "🏆 Tambah Win", "WIN naik, contoh 8/10 jadi 9/10", &ActionParam{1, 1, 100, "win"}},
-	{"WinRemove", "💔 Kurangi Win", "WIN turun, bisa sampai minus", &ActionParam{1, 1, 100, "win"}},
-	{"Jail", "🔒 Kurung Maskot", "maskot streamer dikurung, gift berikutnya langsung nambah waktu", &ActionParam{5, 1, 86400, "detik"}},
-	{"Unjail", "🔓 Buka Kurung", "ngurangin waktu kurungan", &ActionParam{5, 1, 86400, "detik"}},
-	{"Flood", "🌊 Banjir Bersih", "banjir dari streamer membersihkan kotoran", &ActionParam{100000, 50000, 1000000, "kotoran"}},
-	{"ResetDirt", "♻️ Reset Kotoran", "kotoran balik penuh 5 juta dan WIN dikurangi, contoh 4/10 jadi 3/10", &ActionParam{1, 1, 100, "win"}},
+	{"Kotoran", "💩 Kotoran", "kotoran muncul di sekitar streamer", &ActionParam{5000, 100, 1_000_000, "kotoran"}, nil},
+	{"Helper", "🦸 Bantuan Maskot", "maskot ikut bersihin", &ActionParam{5, 1, 300, "detik"}, nil},
+	{"Boost2", "⚡ Boost x2", "vacuum 2x lebih kuat selama 30 dtk", nil, nil},
+	{"Boost3", "🔥 Boost x3", "vacuum 3x lebih kuat selama 30 dtk", nil, nil},
+	{"WinAdd", "🏆 Tambah Win", "WIN naik, contoh 8/10 jadi 9/10", &ActionParam{1, 1, 100, "win"}, nil},
+	{"WinRemove", "💔 Kurangi Win", "WIN turun, bisa sampai minus", &ActionParam{1, 1, 100, "win"}, nil},
+	{"Jail", "🔒 Kurung Maskot", "maskot streamer dikurung, gift berikutnya langsung nambah waktu", &ActionParam{5, 1, 86400, "detik"}, nil},
+	{"Unjail", "🔓 Buka Kurung", "ngurangin waktu kurungan", &ActionParam{5, 1, 86400, "detik"}, nil},
+	{"Flood", "🌊 Banjir Bersih", "banjir dari streamer membersihkan kotoran", &ActionParam{100000, 50000, 1000000, "kotoran"}, nil},
+	{"ResetDirt", "♻️ Reset Kotoran", "kotoran balik penuh 5 juta dan WIN dikurangi, contoh 4/10 jadi 3/10", &ActionParam{1, 1, 100, "win"}, nil},
 }
 
 func findAction(id string) (GameAction, bool) {
@@ -280,7 +290,11 @@ func (a *API) me(w http.ResponseWriter, r *http.Request, acc store.Account) {
 // ---------------------------------------------------------------- streamer settings
 
 func (a *API) catalog(w http.ResponseWriter, r *http.Request, _ store.Account) {
-	writeJSON(w, http.StatusOK, map[string]any{"actions": gameActions})
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"game": g.ID, "actions": g.Actions, "followsGame": g.FollowsGame})
 }
 
 func (a *API) streamerSettings(w http.ResponseWriter, r *http.Request, acc store.Account) {
@@ -526,15 +540,37 @@ func lookupRobloxUser(ctx context.Context, username string) (int64, string, erro
 const maxInteractions = 300
 
 func (a *API) interactions(w http.ResponseWriter, r *http.Request, acc store.Account) {
-	list, err := a.store.Interactions(acc.ID)
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
+	if !g.Ready {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []store.Interaction{}, "ready": false})
+		return
+	}
+	var list []store.Interaction
+	var err error
+	if g.ID == defaultGameID {
+		list, err = a.store.Interactions(acc.ID)
+	} else {
+		list, err = a.store.GameInteractions(acc.ID, g.ID)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal membaca")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	writeJSON(w, http.StatusOK, map[string]any{"items": list, "ready": true})
 }
 
 func (a *API) saveInteractions(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
+	if !g.Ready {
+		writeErr(w, http.StatusConflict, g.Name+" belum tersambung ke panel, aturannya belum bisa disimpan")
+		return
+	}
 	var in struct {
 		Items []store.Interaction `json:"items"`
 	}
@@ -549,17 +585,28 @@ func (a *API) saveInteractions(w http.ResponseWriter, r *http.Request, acc store
 	clean := make([]store.Interaction, 0, len(in.Items))
 	for _, it := range in.Items {
 		it.GiftName = strings.TrimSpace(it.GiftName)
-		act, ok := findAction(it.Action)
+		act, ok := g.action(it.Action)
 		if it.GiftID <= 0 || it.GiftName == "" || len(it.GiftName) > 60 || !ok {
 			writeErr(w, http.StatusBadRequest, "aturan tidak valid: "+it.GiftName)
 			return
 		}
 		switch {
-		case act.Param == nil || it.Value == 0 || it.Value == act.Param.Default:
-			it.Value = 0 // not adjustable, or the game default
+		// 0 = the game's own value. In a game whose panel has its own values (FollowsGame) a
+		// number equal to the default is still the streamer's choice, so it is kept.
+		case act.Param == nil || it.Value == 0 || !g.FollowsGame && it.Value == act.Param.Default:
+			it.Value = 0
 		case it.Value < act.Param.Min || it.Value > act.Param.Max:
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("jumlah %s untuk %s harus %d–%d", act.Param.Unit, it.GiftName, act.Param.Min, act.Param.Max))
 			return
+		}
+		switch {
+		case act.Power == nil || it.Power == 0:
+			it.Power = 0
+		case it.Power < act.Power.Min || it.Power > act.Power.Max:
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("power untuk %s harus %.1f–%.1f", it.GiftName, act.Power.Min, act.Power.Max))
+			return
+		default:
+			it.Power = math.Round(it.Power*10) / 10
 		}
 		if seen[it.GiftID] {
 			continue
@@ -567,7 +614,13 @@ func (a *API) saveInteractions(w http.ResponseWriter, r *http.Request, acc store
 		seen[it.GiftID] = true
 		clean = append(clean, it)
 	}
-	if err := a.store.ReplaceInteractions(acc.ID, clean); err != nil {
+	var err error
+	if g.ID == defaultGameID {
+		err = a.store.ReplaceInteractions(acc.ID, clean)
+	} else {
+		err = a.store.ReplaceGameInteractions(acc.ID, g.ID, clean)
+	}
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
 		return
 	}
@@ -618,6 +671,10 @@ func shortJob(id string) string {
 // streamerTestGift sends a test gift to the streamer's own Roblox account, through the
 // same queue and interaction table as a real one.
 func (a *API) streamerTestGift(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	g, ok := gameFromQuery(w, r) // no ?game= (older panel) means Blox Vacuum
+	if !ok {
+		return
+	}
 	if !a.testLimit.Allow("acc:" + acc.Username) {
 		writeErr(w, http.StatusTooManyRequests, "terlalu cepat, tunggu sebentar")
 		return
@@ -642,8 +699,13 @@ func (a *API) streamerTestGift(w http.ResponseWriter, r *http.Request, acc store
 		return
 	}
 	// A test only makes sense when the streamer is in a game server to receive it.
-	if _, online, err := a.store.PresenceFor(link.UserID, a.cfg.PresenceTTL); err != nil || !online {
+	p, online, err := a.store.PresenceFor(link.UserID, a.cfg.PresenceTTL)
+	if err != nil || !online {
 		writeErr(w, http.StatusConflict, "akun Roblox "+link.Username+" belum ada di server game, masuk ke game dulu")
+		return
+	}
+	if presenceGame(p) != g.ID {
+		writeErr(w, http.StatusConflict, "akun Roblox "+link.Username+" sedang di game lain, buka "+g.Name+" dulu")
 		return
 	}
 	if in.Amount < 1 || in.Amount > 100 {
@@ -652,7 +714,7 @@ func (a *API) streamerTestGift(w http.ResponseWriter, r *http.Request, acc store
 	in.Sender = cutRunes(in.Sender, 30) // cutting bytes could split an emoji
 	a.acceptGift(w, webhookBody{
 		UserID: link.UserID, Username: link.Username, Sender: in.Sender,
-		GiftID: in.GiftID, Gift: in.GiftName, Coins: in.Coins, Amount: in.Amount,
+		GiftID: in.GiftID, Gift: in.GiftName, Coins: in.Coins, Amount: in.Amount, game: g.ID,
 	}, acc.ID)
 }
 

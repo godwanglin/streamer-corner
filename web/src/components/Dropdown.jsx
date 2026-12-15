@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Bot, Check, Flame, HeartCrack, Lock, LockOpen, RefreshCw, RotateCcw, Sparkles, Trash2, Trophy, Waves, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Bomb, Bot, Check, ChevronsUp, Clover, CloudSnow, Dices, EyeOff, Flame, Footprints, Ghost, HeartCrack, Lock, LockOpen,
+  Minimize2, Mountain, RefreshCcw, RefreshCw, Repeat, Rocket, RotateCcw, Shuffle, SkipBack, SkipForward, Snowflake, Sparkles, Tent, Trash2,
+  Trophy, Tv, User, Waves, Zap } from "lucide-react";
 
 const dots = (n) => n.toLocaleString("id-ID");
 
@@ -58,7 +60,13 @@ const Chevron = () => (
 
 // The game catalog labels still start with an emoji (the game shows those); the panel draws its own icon.
 const ACTION_ICONS = { Kotoran: Trash2, Helper: Bot, Boost2: Zap, Boost3: Flame, WinAdd: Trophy, WinRemove: HeartCrack,
-  Jail: Lock, Unjail: LockOpen, Flood: Waves, ResetDirt: RefreshCw };
+  Jail: Lock, Unjail: LockOpen, Flood: Waves, ResetDirt: RefreshCw,
+  // Mount Hihu (InteractionSystem effect ids)
+  spin: Dices, jail: Lock, jail_cut: LockOpen, cp_up: ArrowUp, cp_down: ArrowDown, boom: Bomb, freeze: Snowflake,
+  super_jump: ChevronsUp, basecamp: Tent, lucky: Clover, summit_up: Mountain, summit_down: Mountain, big_head: User,
+  glitch: Tv, kick_right: SkipForward, kick_left: SkipBack, kick_rand: Shuffle, ice_storm: CloudSnow, blackout: EyeOff,
+  rocket: Rocket, sea_cam: Waves, world_flip: Repeat, slippery: Footprints, anomaly: Ghost, respawn: RefreshCcw,
+  skinny: Minimize2 };
 export function ActionIcon({ id, size = 18 }) {
   const I = ACTION_ICONS[id] || Sparkles;
   return <I size={size} strokeWidth={2.2} aria-hidden />;
@@ -212,15 +220,17 @@ export const fmtSeconds = (n) => {
 export const describeParam = (p, n) => (p.unit === "detik" ? fmtSeconds(n) : `${dots(n)} ${p.unit}`);
 
 // The one number an action takes (dirt, seconds). value 0 = the game's default (param.default).
-export function ParamInput({ param, value, onChange, compact = false, autoFocus = false }) {
-  const shown = value || param.default;
-  const [text, setText] = useState(dots(shown));
+// With follow (a game whose own panel sets values) 0 means "use the game's value": the box stays
+// empty, and any number typed, even the default, is kept as the streamer's choice.
+export function ParamInput({ param, value, onChange, compact = false, autoFocus = false, follow = false }) {
+  const shown = value || (follow ? 0 : param.default);
+  const [text, setText] = useState(shown ? dots(shown) : "");
   const [focused, setFocused] = useState(false);
   const ref = useRef(null);
   const maxDigits = String(param.max).length;
 
   useEffect(() => {
-    if (!focused) setText(dots(shown));
+    if (!focused) setText(shown ? dots(shown) : "");
   }, [shown, focused]);
 
   useEffect(() => {
@@ -232,17 +242,23 @@ export function ParamInput({ param, value, onChange, compact = false, autoFocus 
 
   const commit = (raw) => {
     const digits = String(raw).replace(/\D/g, "");
+    if (digits === "" && follow) {
+      onChange(0);
+      setText("");
+      return;
+    }
     let n = digits === "" ? param.default : Number(digits);
     n = Math.min(param.max, Math.max(param.min, n));
-    onChange(n === param.default ? 0 : n);
+    onChange(follow || n !== param.default ? n : 0);
     setText(dots(n));
   };
 
-  const custom = value !== 0 && value !== param.default;
+  const custom = follow ? value !== 0 : value !== 0 && value !== param.default;
   return (
-    <div className={"amount" + (compact ? " compact" : "") + (custom ? " custom" : "")}>
+    <div className={"amount" + (compact ? " compact" : "") + (custom ? " custom" : "") + (follow && !value ? " follow" : "")}>
       <input ref={ref} inputMode="numeric" aria-label={`Jumlah ${param.unit} per gift`} value={text}
-        title={`${dots(param.min)}–${dots(param.max)} ${param.unit}`}
+        placeholder={follow ? "Ikut game" : undefined}
+        title={`${dots(param.min)}–${dots(param.max)} ${param.unit}${follow ? ", kosongkan untuk ikut nilai di game" : ""}`}
         onFocus={(e) => {
           setFocused(true);
           e.target.select();
@@ -263,10 +279,61 @@ export function ParamInput({ param, value, onChange, compact = false, autoFocus 
         {param.unit === "detik" && shown >= 60 && <em> ({fmtSeconds(shown)})</em>}
       </span>
       {custom && (
-        <button type="button" className="amount-reset" title={`Kembalikan ke bawaan (${describeParam(param, param.default)})`}
+        <button type="button" className="amount-reset"
+          title={follow ? "Ikut nilai di panel game" : `Kembalikan ke bawaan (${describeParam(param, param.default)})`}
           onClick={() => onChange(0)}><RotateCcw size={14} aria-hidden /></button>
       )}
-      {!compact && <span className="amount-range">maks {describeParam(param, param.max)}</span>}
+      {!compact && <span className="amount-range">{follow ? `kosong = ikut game · maks ${describeParam(param, param.max)}` : `maks ${describeParam(param, param.max)}`}</span>}
+    </div>
+  );
+}
+
+const fmtPower = (n) => String(n).replace(".", ",");
+
+// A decimal strength (kick POWER in Mount Hihu), one digit after the comma. 0 = the game's own.
+export function PowerInput({ power, value, onChange, compact = false }) {
+  const [text, setText] = useState(value ? fmtPower(value) : "");
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setText(value ? fmtPower(value) : "");
+  }, [value, focused]);
+
+  const commit = (raw) => {
+    const n = parseFloat(String(raw).replace(",", "."));
+    if (!Number.isFinite(n)) {
+      onChange(0);
+      setText("");
+      return;
+    }
+    const v = Math.round(Math.min(power.max, Math.max(power.min, n)) * 10) / 10;
+    onChange(v);
+    setText(fmtPower(v));
+  };
+
+  return (
+    <div className={"amount power" + (compact ? " compact" : "") + (value ? " custom" : " follow")}>
+      <input inputMode="decimal" aria-label="Power tendangan" value={text} placeholder="Ikut game"
+        title={`Power ${fmtPower(power.min)}–${fmtPower(power.max)}, normal ${fmtPower(power.default)}. Kosongkan untuk ikut nilai di game.`}
+        onFocus={(e) => {
+          setFocused(true);
+          e.target.select();
+        }}
+        onChange={(e) => setText(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5))}
+        onBlur={(e) => {
+          setFocused(false);
+          commit(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }} />
+      <span className="amount-unit">power</span>
+      {value > 0 && (
+        <button type="button" className="amount-reset" title="Ikut power di panel game" onClick={() => onChange(0)}>
+          <RotateCcw size={14} aria-hidden />
+        </button>
+      )}
+      {!compact && <span className="amount-range">normal {fmtPower(power.default)} · {fmtPower(power.min)}–{fmtPower(power.max)}</span>}
     </div>
   );
 }

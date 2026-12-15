@@ -38,7 +38,7 @@ export default function Login() {
   return (
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <h1>Blox Vacuum</h1>
+        <h1>Streamer Panel</h1>
         <p className="hint">Panel streamer: hubungkan TikTok ke game dan atur efek tiap gift.</p>
         <div className="segmented">
           <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Masuk</button>

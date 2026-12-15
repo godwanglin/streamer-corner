@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { AudioLines, BrushCleaning, ChevronDown, Gamepad2, Gift, HandCoins, Monitor, Music2, Palette, Radio, ScrollText, Settings, ShieldCheck } from "lucide-react";
+import { AudioLines, ChevronDown, LayoutDashboard, Gamepad2, Gift, HandCoins, Monitor, Music2, Palette, Radio, ScrollText, Settings, ShieldCheck } from "lucide-react";
 import { useAuth } from "../auth.jsx";
 import MiniPlayer from "../components/MiniPlayer.jsx";
 import { Button } from "../components/Button.jsx";
@@ -22,8 +22,8 @@ export default function Layout() {
     <div className={"shell" + (workspace ? " workspace" : "")}>
       {!workspace && <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden><BrushCleaning size={20} strokeWidth={2.2} /></span>
-          <span>Blox Vacuum<small>Streamer panel</small></span>
+          <span className="brand-mark" aria-hidden><LayoutDashboard size={20} strokeWidth={2.2} /></span>
+          <span>Streamer Panel<small>Panel gift</small></span>
         </div>
         <nav className="nav">
           <span className="nav-label">Menu</span>

@@ -1471,3 +1471,107 @@ button.sk-head:active:not(:disabled) { transform: none; box-shadow: none; }
   .mp.chip.live .mp-island-cover { animation: none; }
   .mp-island-gap { transition: none; }
 }
+
+/* game switcher: sits where the brand was, picks which game's rules the panel shows */
+.game-switch { position: relative; display: flex; flex-direction: column; gap: 0.3rem; }
+.game-switch-label { margin: 0 0.6rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--c-tint) / 0.4); }
+.game-switch-btn { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 14px; text-align: left; cursor: pointer;
+  color: #fff; background: rgb(var(--c-tint) / 0.05); border: 1px solid rgb(var(--c-tint) / 0.1); box-shadow: none; font: inherit;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease); }
+.game-switch-btn:hover:not(:disabled), .game-switch-btn.open { background: rgb(var(--c-tint) / 0.09); border-color: rgb(var(--c-glow) / 0.35); transform: none; box-shadow: none; }
+.game-switch-btn:active:not(:disabled) { transform: none; box-shadow: none; }
+.game-switch-btn:focus-visible { outline: 2px solid rgb(var(--c-glow) / 0.7); outline-offset: 2px; }
+.game-mark { flex: none; font-size: 0.85rem; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); }
+.game-switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.game-switch-text b { font-size: 1rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: var(--outline-sm); }
+.game-switch-chev { flex: none; opacity: 0.6; }
+.game-state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.74rem; font-weight: 600; color: rgb(var(--c-tint) / 0.6); text-shadow: none; }
+.game-state i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: rgb(var(--c-tint) / 0.35); }
+.game-state.on { color: #9be7a5; }
+.game-state.on i { background: #5fd36f; animation: ping 1.8s ease-out infinite; }
+.game-state.soon i { background: #e0a43f; }
+.game-switch-panel { position: absolute; z-index: 45; top: calc(100% + 6px); left: 0; width: max(100%, 17rem); padding: 0.4rem; display: flex; flex-direction: column; gap: 0.15rem;
+  background: var(--side-bg); border: 1px solid rgb(var(--c-tint) / 0.14); border-radius: 14px;
+  box-shadow: 0 7px 19px -6px rgba(0, 0, 0, 0.5), 0 18px 34px -10px rgba(0, 0, 0, 0.6); animation: pop-in 0.12s ease-out; }
+.game-option { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.5rem; border-radius: 10px; cursor: pointer; color: #fff; border: 1px solid transparent; }
+.game-option.active { background: rgb(var(--c-tint) / 0.08); border-color: rgb(var(--c-tint) / 0.12); }
+.game-option .brand-mark { width: 1.9rem; height: 1.9rem; border-radius: 10px; font-size: 0.75rem; }
+.game-check { flex: none; color: rgb(var(--c-glow)); }
+.game-switch-note { margin: 0.3rem 0.4rem 0.2rem; padding-top: 0.45rem; border-top: 1px solid rgb(var(--c-tint) / 0.1); font-size: 0.74rem; line-height: 1.45; color: rgb(var(--c-tint) / 0.55); }
+.title-game { display: inline-block; margin-left: 0.6rem; padding: 0.1rem 0.65rem; vertical-align: 0.3em; border-radius: 999px; font-size: 0.85rem; font-weight: 700;
+  color: var(--ink); background: linear-gradient(var(--gold-top), var(--gold-bot)); border: var(--line); text-shadow: none; letter-spacing: 0; }
+[data-theme="standard"] .game-mark { color: #93c5fd; }
+[data-theme="standard"] .game-switch-btn, [data-theme="standard"] .game-option { border-radius: 8px; }
+[data-theme="standard"] .game-switch-text b { text-shadow: none; font-weight: 600; }
+[data-theme="standard"] .title-game { color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3); font-weight: 600; }
+@media (max-width: 860px) {
+  .game-switch { flex: 1 1 100%; }
+  .game-switch-label { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .game-switch-panel, .game-state.on i { animation: none; } }
+/* the game picker sits beside the Interaksi gift title */
+.title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.3rem; }
+.title-row h1 { margin-bottom: 0 !important; }
+.title-row .game-switch { width: 17rem; max-width: 100%; }
+.title-row .game-switch-label { display: none; }
+.title-row .game-switch-btn { padding: 0.4rem 0.6rem; }
+@media (max-width: 860px) { .title-row .game-switch { flex: 1 1 100%; width: auto; } }
+
+/* ---------------------------------------------------------------- Interaksi gift: compact layout */
+.gift-head { margin-bottom: 1rem; }
+.gift-head p { font-size: 0.92rem; }
+.gift-head .presence-row { margin-top: 0.55rem; }
+.gift-note { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0 0 1rem; padding: 0.6rem 0.85rem; font-size: 0.88rem; line-height: 1.4; }
+.gift-note svg { flex: none; margin-top: 0.1rem; }
+.gift-panel { margin-top: 0; margin-bottom: 0.9rem; padding: 1rem 1.1rem; }
+.gift-panel .panel-head { justify-content: flex-start; margin-bottom: 0.75rem; gap: 0.6rem; }
+.gift-panel .panel-head h2 { margin: 0; margin-right: auto; font-size: 1.05rem; }
+.gift-panel .panel-head > button { padding: 0.45rem 0.9rem; }
+.gift-panel > .hint { margin: -0.3rem 0 0.75rem; font-size: 0.82rem; }
+.gift-panel .rules { gap: 0.45rem; }
+.empty-state.compact { flex-direction: row; justify-content: center; gap: 0.8rem; padding: 0.95rem 1rem; text-align: left; border-width: 2px; }
+.empty-state.compact > span { display: flex; flex-direction: column; gap: 0.1rem; }
+.empty-state.compact b { font-size: 0.98rem; }
+.empty-state.compact .dim { font-size: 0.82rem; }
+.gift-panel .composer { gap: 0.65rem; padding: 0.8rem; margin-bottom: 0.75rem; }
+.gift-panel .rule { grid-template-columns: 40px minmax(7rem, 0.9fr) auto minmax(14rem, 1.6fr) auto; gap: 0.6rem; padding: 0.4rem 0.55rem; }
+.gift-panel .rule img, .gift-panel .rule .img-ph { width: 40px; height: 40px; border-radius: 9px; padding: 2px; }
+.gift-panel .rule-name b { font-size: 0.95rem; }
+.gift-panel .rule-name .dim { font-size: 0.78rem; }
+.rule-actions { display: flex; align-items: center; gap: 0.35rem; }
+.gift-panel .savebar { margin-top: 0.75rem; padding: 0.55rem 0.8rem; }
+
+@media (max-width: 860px) {
+  .gift-panel .rule { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .gift-panel .rule .arrow { display: none; }
+  .gift-panel .rule .effect-col { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 560px) {
+  main:has(.gift-head) { padding: 1rem 0.75rem 5rem; }
+  .gift-head h1 { font-size: 1.55rem; }
+  .gift-head p { font-size: 0.86rem; }
+  .gift-panel { padding: 0.8rem; border-radius: 14px; }
+  .gift-panel .panel-head > button { padding: 0.4rem 0.7rem; font-size: 0.88rem; }
+  .gift-panel .trig-head .autosave { order: 3; width: 100%; justify-content: center; margin-left: 0; }
+  .gift-panel .composer { padding: 0.7rem; }
+  .gift-panel .composer-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .gift-panel .amount input { width: 100%; flex: 1 1 7rem; }
+  .gift-panel .rule { padding: 0.5rem; gap: 0.5rem 0.55rem; }
+  .gift-panel .rule-actions .btn-sm, .gift-panel .rule-actions button { min-height: 2.2rem; }
+  .gift-panel .savebar { bottom: 0.5rem; justify-content: space-between; }
+  .gift-panel .trig-sum { padding: 0.45rem; gap: 0.5rem; }
+  .gift-panel .trig-hint, .gift-panel .trig-fields { padding-left: 0.7rem; padding-right: 0.7rem; }
+  .gift-panel .trig-effect, .gift-panel .trig-word { flex-basis: 100%; width: 100%; }
+  .gift-panel .trig-kinds { grid-template-columns: 1fr; }
+  .empty-state.compact { justify-content: flex-start; }
+}
+
+/* values that follow the game's own panel: empty box with a soft "Ikut game" */
+.amount.follow input::placeholder { color: var(--text-soft); font-family: inherit; font-style: italic; }
+.amount.power input { width: 5.5rem; }
+.amount.power.compact input { width: 5rem; }
+.effect-col:has(.amount.power) { gap: 0.35rem; }
+.gift-panel > .value-hint { margin: -0.2rem 0 0.75rem; font-size: 0.8rem; line-height: 1.4; }
+@media (max-width: 560px) { .gift-panel .amount.power input { width: 100%; } }
+.game-logo { padding: 0; object-fit: cover; background: var(--well); }
+[data-theme="standard"] .game-logo { background: #0f1218; border-color: rgba(148, 163, 184, 0.22); }

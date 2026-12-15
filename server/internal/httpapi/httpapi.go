@@ -82,6 +82,10 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/game/poll", a.poll)
 	a.mux.HandleFunc("POST /api/game/ack", a.ack)
 	a.mux.HandleFunc("POST /api/game/state", a.gameState)
+	a.mux.HandleFunc("POST /api/game/{game}/presence", a.gameBridgePresence)
+	a.mux.HandleFunc("DELETE /api/game/{game}/presence/{jobId}", a.gameBridgePresenceGone)
+	a.mux.HandleFunc("GET /api/game/{game}/poll", a.gameBridgePoll)
+	a.mux.HandleFunc("POST /api/game/{game}/ack", a.gameBridgeAck)
 	a.mux.HandleFunc("POST /api/webhook/saweria", a.saweriaWebhook)
 	a.mux.HandleFunc("POST /api/webhook/sociabuzz/{token}", a.sociabuzzWebhook)
 
@@ -91,6 +95,7 @@ func (a *API) routes() {
 	a.mux.HandleFunc("GET /api/auth/me", a.requireAccount(a.me))
 
 	a.mux.HandleFunc("GET /api/catalog", a.requireAccount(a.catalog))
+	a.mux.HandleFunc("GET /api/games", a.requireAccount(a.listGames))
 	a.mux.HandleFunc("GET /api/streamer/settings", a.requireAccount(a.streamerSettings))
 	a.mux.HandleFunc("PUT /api/streamer/settings", a.requireAccount(a.saveStreamerSettings))
 	a.mux.HandleFunc("PUT /api/streamer/settings/donations", a.requireAccount(a.saveDonationSettings))
@@ -197,6 +202,8 @@ type webhookBody struct {
 	Amount   int    `json:"amount"`
 	// set by a live trigger (follow, share, ...): its own action instead of a gift rule
 	preset *store.Interaction
+	// set by the panel test button: the game the streamer picked; anything else is refused
+	game string
 }
 
 func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +244,10 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 // for TikTok gifts it comes from the streamer's linked TikTok account.
 func (a *API) acceptGift(w http.ResponseWriter, in webhookBody, accountID int64) {
 	trxID, jobID, fresh, err := a.queueGift(in, accountID, false)
+	if errors.Is(err, errNotInGame) || errors.Is(err, errWrongGame) || errors.Is(err, errNoRule) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		http.Error(w, "gagal mencatat", http.StatusInternalServerError)
 		return
@@ -246,6 +257,12 @@ func (a *API) acceptGift(w http.ResponseWriter, in webhookBody, accountID int64)
 
 // errNotInGame: the gift was not queued because the streamer is in no game server.
 var errNotInGame = errors.New("streamer tidak sedang di server game")
+
+// Panel tests only: the streamer is in another game, or the gift has no rule for this game.
+var (
+	errWrongGame = errors.New("akun Roblox sedang di game lain, buka game yang dipilih dulu")
+	errNoRule    = errors.New("gift ini belum diatur untuk game ini")
+)
 
 // queueGift records a gift once and hands it to the dispatcher. With onlyInGame it is
 // dropped (errNotInGame) when the streamer's Roblox account is in no game server, so gifts
@@ -267,19 +284,12 @@ func (a *API) queueGift(in webhookBody, accountID int64, onlyInGame bool) (trxID
 			}
 		}
 	}
-	var rule store.Interaction
-	if accountID != 0 {
-		var err error
-		if in.preset != nil {
-			rule = *in.preset
-		} else if rule, _, err = a.store.RuleFor(accountID, in.GiftID, in.Gift); err != nil {
-			log.Printf("rule lookup: %v", err)
-		}
-	}
+	// The game the streamer plays now decides the rule table and the route.
+	gameID, session := defaultGameID, ""
 	if servers, err := a.store.FreshPresence(a.cfg.PresenceTTL); err == nil {
 		for _, p := range servers {
-			if in.UserID != 0 && p.UserID == in.UserID || in.Username != "" && strings.EqualFold(p.Username, in.Username) {
-				jobID = p.JobID
+			if in.UserID != 0 && p.UserID == in.UserID || in.UserID == 0 && in.Username != "" && strings.EqualFold(p.Username, in.Username) {
+				jobID, gameID, session = p.JobID, presenceGame(p), p.Session
 				if in.UserID == 0 {
 					in.UserID = p.UserID
 				}
@@ -287,12 +297,46 @@ func (a *API) queueGift(in webhookBody, accountID int64, onlyInGame bool) (trxID
 			}
 		}
 	}
-	if onlyInGame && jobID == "" {
+	if (onlyInGame || in.game != "") && jobID == "" {
 		return trxID, "", false, errNotInGame
+	}
+	if in.game != "" && in.game != gameID {
+		return trxID, jobID, false, errWrongGame
+	}
+	if accountID == 0 && in.UserID != 0 {
+		accountID, _ = a.store.AccountForUser(in.UserID)
+	}
+	var rule store.Interaction
+	if gameID != defaultGameID {
+		// Other games: only the streamer's own rules for that game, and only to the server the
+		// streamer is on. A live trigger runs only when it was saved for this same game.
+		if accountID == 0 || jobID == "" || in.preset != nil && in.game != gameID {
+			return trxID, jobID, false, nil
+		}
+		found := in.preset != nil
+		if found {
+			rule = *in.preset
+		} else if rule, found, err = a.store.GameRuleFor(accountID, gameID, in.GiftID, in.Gift); err != nil {
+			log.Printf("rule lookup: %v", err)
+			return trxID, jobID, false, err
+		}
+		if !found {
+			if in.game != "" {
+				return trxID, jobID, false, errNoRule
+			}
+			return trxID, jobID, false, nil
+		}
+	} else if accountID != 0 {
+		if in.preset != nil {
+			rule = *in.preset
+		} else if rule, _, err = a.store.RuleFor(accountID, in.GiftID, in.Gift); err != nil {
+			log.Printf("rule lookup: %v", err)
+		}
 	}
 	fresh, err = a.store.InsertGift(store.Gift{
 		TrxID: trxID, UserID: in.UserID, Username: in.Username, Sender: in.Sender,
 		GiftName: in.Gift, Action: rule.Action, Value: rule.Value, Coins: in.Coins, Amount: in.Amount,
+		GameID: gameID, Power: rule.Power, Session: session,
 		JobID: jobID, ReceivedAt: time.Now(),
 	})
 	if err != nil {
@@ -300,11 +344,12 @@ func (a *API) queueGift(in webhookBody, accountID int64, onlyInGame bool) (trxID
 		return trxID, jobID, false, err
 	}
 	if fresh {
-		a.bridge.Kick() // the dispatcher batches it with any gifts right behind it
-		if accountID == 0 && in.UserID != 0 {
-			accountID, _ = a.store.AccountForUser(in.UserID)
+		if gameID == defaultGameID {
+			a.bridge.Kick() // the dispatcher batches it with any gifts right behind it
+		} else {
+			a.bridge.NotifyJobs([]string{waiterKey(gameID, jobID)}) // wake that server's long-poll
 		}
-		a.hub.Publish(accountID, giftEvent(trxID, in.GiftID, in.Gift, in.Sender, in.Coins, in.Amount, rule))
+		a.hub.Publish(accountID, giftEvent(gameID, trxID, in.GiftID, in.Gift, in.Sender, in.Coins, in.Amount, rule))
 	}
 	return trxID, jobID, fresh, nil
 }
@@ -379,6 +424,9 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request) {
 	}
 	if mine == nil {
 		mine = []store.Gift{}
+	}
+	for i := range mine {
+		mine[i].Sender = ""
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"route": a.bridge.Route(), "gifts": mine})
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -57,19 +58,27 @@ func triggerGiftName(t liveTrigger) string {
 }
 
 type liveTrigger struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	On       bool   `json:"on"`
-	Action   string `json:"action"`
-	Value    int    `json:"value"`           // the action's amount; 0 = game default
-	Every    int    `json:"every,omitempty"` // like: taps per run; viewers: the count to reach
-	Word     string `json:"word,omitempty"`  // keyword: what a comment must contain
-	Cooldown int    `json:"cooldown"`        // seconds before this rule runs again, for everyone
+	ID       string  `json:"id"`
+	Kind     string  `json:"kind"`
+	On       bool    `json:"on"`
+	Action   string  `json:"action"`
+	Value    int     `json:"value"`           // the action's amount; 0 = game default
+	Every    int     `json:"every,omitempty"` // like: taps per run; viewers: the count to reach
+	Word     string  `json:"word,omitempty"`  // keyword: what a comment must contain
+	Cooldown int     `json:"cooldown"`        // seconds before this rule runs again, for everyone
+	Power    float64 `json:"power,omitempty"` // kick power for games that have one; 0 = game default
+	game     string  // the game this rule belongs to (set on load, never from the panel)
 }
 
 var reTriggerID = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 
 func cleanLiveTriggers(in []liveTrigger) ([]liveTrigger, error) {
+	g, _ := findGame(defaultGameID)
+	return cleanLiveTriggersFor(g, in)
+}
+
+// cleanLiveTriggersFor checks a list against one game's actions.
+func cleanLiveTriggersFor(g Game, in []liveTrigger) ([]liveTrigger, error) {
 	if len(in) > maxLiveTriggers {
 		return nil, fmt.Errorf("maksimal %d interaksi", maxLiveTriggers)
 	}
@@ -80,7 +89,7 @@ func cleanLiveTriggers(in []liveTrigger) ([]liveTrigger, error) {
 		for _, k := range liveTriggerKinds {
 			known = known || k == t.Kind
 		}
-		act, ok := findAction(t.Action)
+		act, ok := g.action(t.Action)
 		if !known || !ok {
 			return nil, errors.New("interaksi tidak valid")
 		}
@@ -89,11 +98,20 @@ func cleanLiveTriggers(in []liveTrigger) ([]liveTrigger, error) {
 		}
 		seen[t.ID] = true
 		switch {
-		case act.Param == nil || t.Value == 0 || t.Value == act.Param.Default:
+		case act.Param == nil || t.Value == 0 || !g.FollowsGame && t.Value == act.Param.Default:
 			t.Value = 0
 		case t.Value < act.Param.Min || t.Value > act.Param.Max:
 			return nil, fmt.Errorf("jumlah %s harus %d–%d", act.Param.Unit, act.Param.Min, act.Param.Max)
 		}
+		switch {
+		case act.Power == nil || t.Power == 0:
+			t.Power = 0
+		case t.Power < act.Power.Min || t.Power > act.Power.Max:
+			return nil, fmt.Errorf("power harus %g–%g", act.Power.Min, act.Power.Max)
+		default:
+			t.Power = math.Round(t.Power*10) / 10
+		}
+		t.game = g.ID
 		word := strings.ToLower(strings.TrimSpace(t.Word))
 		t.Word = ""
 		switch t.Kind {
@@ -117,7 +135,15 @@ func cleanLiveTriggers(in []liveTrigger) ([]liveTrigger, error) {
 }
 
 func (a *API) loadLiveTriggers(accountID int64) []liveTrigger {
-	raw, err := a.store.LiveTriggers(accountID)
+	return a.loadLiveTriggersFor(accountID, defaultGameID)
+}
+
+func (a *API) loadLiveTriggersFor(accountID int64, gameID string) []liveTrigger {
+	g, ok := findGame(gameID)
+	if !ok {
+		return []liveTrigger{}
+	}
+	raw, err := a.store.GameLiveTriggers(accountID, g.ID)
 	if err != nil || raw == nil {
 		return []liveTrigger{}
 	}
@@ -125,7 +151,7 @@ func (a *API) loadLiveTriggers(accountID int64) []liveTrigger {
 	if json.Unmarshal(raw, &list) != nil {
 		return []liveTrigger{}
 	}
-	if clean, err := cleanLiveTriggers(list); err == nil {
+	if clean, err := cleanLiveTriggersFor(g, list); err == nil {
 		return clean
 	}
 	return []liveTrigger{}
@@ -141,6 +167,7 @@ type triggerMsg struct {
 
 // what one broadcast has seen, per account
 type triggerState struct {
+	game     string // the game list was loaded for: the one the streamer plays
 	list     []liveTrigger
 	loadedAt time.Time
 	room     string
@@ -215,15 +242,22 @@ func (te *triggerEngine) take(m triggerMsg) {
 	}
 	if now.Sub(st.loadedAt) > triggerReload {
 		te.mu.Unlock()
-		list := te.api.loadLiveTriggers(m.account) // outside the lock: a database read
+		game := te.api.playingGame(m.account) // outside the lock: database reads
+		list := te.api.loadLiveTriggersFor(m.account, game)
 		te.mu.Lock()
-		st.list, st.loadedAt = list, now
+		if st.game != "" && st.game != game {
+			// another game: its own rules, and counts from the last game do not carry over
+			room := st.room
+			*st = *newTriggerState()
+			st.room = room
+		}
+		st.game, st.list, st.loadedAt = game, list, now
 	}
 	if m.room != "" && m.room != st.room {
 		// a new broadcast: "once per viewer" and reached counts start over
-		list, loaded := st.list, st.loadedAt
+		game, list, loaded := st.game, st.list, st.loadedAt
 		*st = *newTriggerState()
-		st.list, st.loadedAt, st.room = list, loaded, m.room
+		st.game, st.list, st.loadedAt, st.room = game, list, loaded, m.room
 	}
 	if len(st.once) > 50_000 {
 		st.once = map[string]bool{}
@@ -312,39 +346,68 @@ func (te *triggerEngine) take(m triggerMsg) {
 
 // send runs one trigger in the game, through the gift queue (and shows on the overlays).
 func (te *triggerEngine) send(account int64, user string, t liveTrigger, sender string, amount int) {
-	rule := store.Interaction{Action: t.Action, Value: t.Value, GiftName: triggerGiftName(t)}
+	rule := store.Interaction{Action: t.Action, Value: t.Value, Power: t.Power, GiftName: triggerGiftName(t)}
 	if t.Kind == "viewers" || t.Kind == "like" {
 		sender = "" // the whole live did it, not one viewer
 	}
 	_, _, _, err := te.api.queueGift(webhookBody{
-		TrxID: "lt_" + t.ID + "_" + randomHex(6), TikTok: user, Sender: shorten(sender, 40),
+		game: gameOrDefault(t.game), TrxID: "lt_" + t.ID + "_" + randomHex(6), TikTok: user, Sender: shorten(sender, 40),
 		Gift: rule.GiftName, Amount: max(1, amount), preset: &rule,
 	}, account, true)
-	if err != nil && !errors.Is(err, errNotInGame) {
+	// errWrongGame: the streamer switched games since the rules were loaded
+	if err != nil && !errors.Is(err, errNotInGame) && !errors.Is(err, errWrongGame) {
 		log.Printf("interaksi live: %v", err)
 	}
 }
 
 // ---------------------------------------------------------------- endpoints
 
+// playingGame is the game the account's Roblox player is in now; Blox Vacuum when offline.
+func (a *API) playingGame(accountID int64) string {
+	link, ok, err := a.store.LinkForAccount(accountID)
+	if err != nil || !ok {
+		return defaultGameID
+	}
+	p, online, err := a.store.PresenceFor(link.UserID, a.cfg.PresenceTTL)
+	if err != nil || !online {
+		return defaultGameID
+	}
+	return presenceGame(p)
+}
+
+func gameOrDefault(id string) string {
+	if id == "" {
+		return defaultGameID
+	}
+	return id
+}
+
 func (a *API) liveTriggersGet(w http.ResponseWriter, r *http.Request, acc store.Account) {
-	writeJSON(w, http.StatusOK, map[string]any{"items": a.loadLiveTriggers(acc.ID)})
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": a.loadLiveTriggersFor(acc.ID, g.ID)})
 }
 
 func (a *API) liveTriggersSave(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		Items []liveTrigger `json:"items"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	clean, err := cleanLiveTriggers(in.Items)
+	clean, err := cleanLiveTriggersFor(g, in.Items)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	data, _ := json.Marshal(clean)
-	if err := a.store.SetLiveTriggers(acc.ID, data); err != nil {
+	if err := a.store.SetGameLiveTriggers(acc.ID, g.ID, data); err != nil {
 		writeErr(w, http.StatusInternalServerError, "gagal menyimpan")
 		return
 	}
@@ -356,6 +419,10 @@ func (a *API) liveTriggersSave(w http.ResponseWriter, r *http.Request, acc store
 
 // liveTriggersTest runs one saved rule once in the streamer's game, as if a viewer did it.
 func (a *API) liveTriggersTest(w http.ResponseWriter, r *http.Request, acc store.Account) {
+	g, ok := gameFromQuery(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		ID string `json:"id"`
 	}
@@ -363,7 +430,7 @@ func (a *API) liveTriggersTest(w http.ResponseWriter, r *http.Request, acc store
 		return
 	}
 	var t *liveTrigger
-	for _, x := range a.loadLiveTriggers(acc.ID) {
+	for _, x := range a.loadLiveTriggersFor(acc.ID, g.ID) {
 		if x.ID == in.ID {
 			t = &x
 			break
@@ -378,12 +445,14 @@ func (a *API) liveTriggersTest(w http.ResponseWriter, r *http.Request, acc store
 		writeErr(w, http.StatusBadRequest, "isi dulu username Roblox dan TikTok di Pengaturan")
 		return
 	}
-	rule := store.Interaction{Action: t.Action, Value: t.Value, GiftName: triggerGiftName(*t)}
+	rule := store.Interaction{Action: t.Action, Value: t.Value, Power: t.Power, GiftName: triggerGiftName(*t)}
 	_, _, _, err = a.queueGift(webhookBody{
-		TrxID: "lt_test_" + randomHex(8), TikTok: strings.ToLower(link.TikTokUsername), Sender: "tes_panel",
+		game: g.ID, TrxID: "lt_test_" + randomHex(8), TikTok: strings.ToLower(link.TikTokUsername), Sender: "tes_panel",
 		Gift: rule.GiftName, Amount: 1, preset: &rule,
 	}, acc.ID, true)
 	switch {
+	case errors.Is(err, errWrongGame):
+		writeErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errNotInGame):
 		writeErr(w, http.StatusConflict, "masuk ke game Roblox dulu supaya tes bisa diterima")
 	case err != nil:

@@ -324,19 +324,20 @@ func (a *API) testOverlay(w http.ResponseWriter, r *http.Request, acc store.Acco
 	if err != nil {
 		log.Printf("rule lookup: %v", err)
 	}
-	ev := giftEvent("test-"+randomHex(6), in.GiftID, in.Gift, in.Sender, in.Coins, in.Amount, rule)
+	ev := giftEvent(defaultGameID, "test-"+randomHex(6), in.GiftID, in.Gift, in.Sender, in.Coins, in.Amount, rule)
 	ev.Overlay = id
 	a.hub.Publish(acc.ID, ev)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // giftEvent is what an overlay shows for one gift: what was sent and what it did in game.
-func giftEvent(trxID string, giftID int64, gift, sender string, coins, amount int, rule store.Interaction) overlay.Event {
+func giftEvent(gameID, trxID string, giftID int64, gift, sender string, coins, amount int, rule store.Interaction) overlay.Event {
 	data := map[string]any{
 		"id": trxID, "giftId": giftID, "gift": gift, "sender": sender,
 		"coins": coins, "amount": amount, "at": time.Now().UnixMilli(),
 	}
-	if act, ok := findAction(rule.Action); ok {
+	g, _ := findGame(gameID)
+	if act, ok := g.action(rule.Action); ok {
 		data["action"] = act.ID
 		data["actionLabel"] = act.Label
 		if act.Param != nil {
