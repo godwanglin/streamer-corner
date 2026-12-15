@@ -7,6 +7,7 @@
 
 import { createInterface } from "node:readline";
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from "tiktok-live-connector";
+import { CLOSE, eulerUrl, framesOf, hideKey } from "./euler.mjs";
 
 const watches = new Map(); // account -> { user, conn, timer, check, tries, stopped }
 
@@ -20,6 +21,17 @@ const OFFLINE_WAIT = [60000, 120000, 180000, 300000]; // not live: how long unti
 const LIMIT_WAIT = 30 * 60000;
 const SIGN_KEY = process.env.LIVEBRIDGE_SIGN_KEY || "";
 let pauseReason = process.env.LIVEBRIDGE_PAUSE_REASON === "limited" ? "limited" : "blocked";
+// "euler": Euler Stream connects to TikTok and relays the events (TikTok never sees this server);
+// otherwise this server connects itself, with Euler only signing the URL.
+const VIA_EULER = process.env.LIVEBRIDGE_MODE === "euler" && SIGN_KEY !== "";
+// When Euler's WebSocket service fails (refuses us, its connection limit, can't reach the room),
+// every account reads the direct way for a while, then tries Euler again.
+const EULER_FALLBACK = 30 * 60000;
+const EULER_MAX_FAILS = 3; // failed connects in a row before falling back
+let eulerDownUntil = 0;
+let eulerFails = 0;
+let eulerBackTimer = null;
+const useEuler = () => VIA_EULER && Date.now() >= eulerDownUntil;
 
 // the error itself or anything it wraps
 const chain = (e) => {
@@ -112,7 +124,8 @@ function schedule(account, w, ms) {
 async function connect(account) {
   const w = watches.get(account);
   if (!w || w.stopped) return;
-  if (Date.now() < blockedUntil) {
+  // a TikTok device block is about this server's own connections: Euler's are not affected
+  if (Date.now() < blockedUntil && !(pauseReason === "blocked" && useEuler())) {
     status(account, pauseReason, String(blockedUntil));
     schedule(account, w, blockedUntil - Date.now() + Math.floor(Math.random() * 5000));
     return;
@@ -128,6 +141,12 @@ async function connect(account) {
     schedule(account, w, OFFLINE_WAIT[Math.min(w.offline - 1, OFFLINE_WAIT.length - 1)] + Math.floor(Math.random() * 30000));
     return;
   }
+  if (useEuler()) {
+    w.via = "euler";
+    connectEuler(account, w, look);
+    return;
+  }
+  w.via = "direct";
   const conn = new TikTokLiveConnection(w.user, {
     enableExtendedGiftInfo: false,
     processInitialData: false,
@@ -240,6 +259,184 @@ async function connect(account) {
     }
     schedule(account, w, wait + Math.floor(Math.random() * 30000));
   }
+}
+
+// ---------------------------------------------------------------- via Euler Stream
+
+// Euler did not work for this connect. Hard refusals switch to the direct way at once, others
+// after a few in a row. Returns true when the account should now connect directly.
+function eulerFailed(account, why, hard) {
+  eulerFails++;
+  if (!hard && eulerFails < EULER_MAX_FAILS) return false;
+  eulerFails = 0;
+  eulerDownUntil = Date.now() + EULER_FALLBACK;
+  const until = new Date(eulerDownUntil).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  process.stderr.write(`livebridge: Euler bermasalah (${why}), pakai jalur langsung sampai ${until}\n`);
+  for (const a of watches.keys()) note(a, `Euler bermasalah (${why}): pakai jalur langsung sampai ${until}`);
+  clearTimeout(eulerBackTimer);
+  eulerBackTimer = setTimeout(backToEuler, EULER_FALLBACK + 1000);
+  return true;
+}
+
+// The fallback time is over: readers on the direct way move back to Euler (one by one, a few
+// seconds apart); those not connected now use Euler on their next try anyway.
+function backToEuler() {
+  if (!useEuler()) return;
+  let n = 0;
+  for (const [account, w] of watches) {
+    if (w.via !== "direct" || !w.conn || w.stopped) continue;
+    const conn = w.conn;
+    w.conn = null; // the DISCONNECTED handler leaves this one to us
+    clearTimeout(w.check);
+    try { conn.disconnect(); } catch { /* already closed */ }
+    note(account, "kembali ke Euler");
+    status(account, "connecting", "");
+    w.tries = 0;
+    schedule(account, w, 2000 + 4000 * n++ + Math.floor(Math.random() * 2000));
+  }
+}
+
+function connectEuler(account, w, look) {
+  let ws;
+  try {
+    ws = new WebSocket(eulerUrl(w.user, SIGN_KEY));
+  } catch (e) {
+    process.stderr.write(`livebridge ${account} euler: ${hideKey(str(e?.message || e), SIGN_KEY)}\n`);
+    schedule(account, w, eulerFailed(account, "tidak bisa membuka koneksi", false) ? 2000 : 30000 + Math.floor(Math.random() * 10000));
+    return;
+  }
+  const conn = { disconnect: () => { try { ws.close(1000); } catch { /* closed */ } } };
+  w.conn = conn;
+  const ev = (type, data) => send({ account, type, at: Date.now(), ...data });
+  let live = false;
+  let roomId = str(look?.roomId, 30);
+  const seen = new Set(); // message types of this connection (names only), logged once
+  const goLive = (id) => {
+    if (live || w.conn !== conn) return;
+    live = true;
+    eulerFails = 0;
+    if (id) roomId = str(id, 30);
+    w.upAt = Date.now();
+    w.offline = 0;
+    status(account, "live", roomId);
+    setTimeout(() => {
+      if (seen.size) process.stderr.write(`livebridge ${account} euler: ${[...seen].slice(0, 30).join(" ")}\n`);
+    }, 60000);
+  };
+  const watchdog = setTimeout(() => {
+    if (!live && w.conn === conn) {
+      process.stderr.write(`livebridge ${account} euler: tidak tersambung dalam 60 detik\n`);
+      conn.disconnect();
+    }
+  }, 60000);
+
+  ws.addEventListener("message", (m) => {
+    if (w.conn !== conn) return;
+    for (const msg of framesOf(m.data)) {
+      const t = msg?.type;
+      const d = msg?.data || {};
+      if (typeof t !== "string") continue;
+      if (!seen.has(t)) {
+        seen.add(t);
+        // after the first minute's summary, each new kind of message once (names only)
+        if (live && Date.now() - w.upAt > 60000) process.stderr.write(`livebridge ${account} euler: baru ${str(t, 60)}\n`);
+      }
+      switch (t) {
+        case "room.status":
+          if (d.state === "connected") goLive(d.roomId);
+          else if (d.state === "offline" || d.state === "ended") status(account, "offline", d.state === "ended" ? "live selesai" : "");
+          break;
+        case "tiktok.connect":
+          goLive();
+          break;
+        case "WebcastChatMessage":
+          goLive();
+          ev("chat", { ...who(d.user), text: str(d.comment || d.content, 300) });
+          break;
+        case "WebcastGiftMessage": {
+          goLive();
+          const g = d.giftDetails || d.gift || {};
+          const kind = num(g.giftType ?? g.type);
+          ev("gift", {
+            ...who(d.user),
+            giftId: num(d.giftId || g.id),
+            gift: str(g.giftName || g.name, 60),
+            image: firstUrl(g.giftImage || g.image || g.icon),
+            diamonds: num(g.diamondCount),
+            count: Math.max(1, num(d.repeatCount)),
+            streak: kind === 1,
+            done: kind !== 1 || num(d.repeatEnd) === 1,
+            group: str(d.groupId, 30),
+            msg: str(d.common?.msgId, 30),
+          });
+          break;
+        }
+        case "WebcastLikeMessage":
+          goLive();
+          ev("like", { ...who(d.user), count: num(d.likeCount), total: num(d.totalLikeCount) });
+          break;
+        case "WebcastSocialMessage": {
+          // Euler sends the kind as displayType (pm_main_follow_message…, pm_mt_guidance_share…);
+          // the action number is the fallback: 1 follow, 3 share
+          const key = String(d.common?.displayText?.key || d.common?.displayText?.displayType || "");
+          const act = num(d.action);
+          const kind = key.includes("follow") ? "follow" : key.includes("share") ? "share" : act === 1 ? "follow" : act === 3 ? "share" : "";
+          if (kind) ev(kind, who(d.user));
+          break;
+        }
+        case "WebcastMemberMessage":
+          ev("join", who(d.user));
+          break;
+        case "WebcastSubNotifyMessage":
+          ev("subscribe", who(d.user));
+          break;
+        case "WebcastEmoteChatMessage":
+          ev("emote", who(d.user));
+          break;
+        case "WebcastRoomUserSeqMessage":
+          goLive();
+          // viewerCount: watching now; totalUser: everyone who came in since the live started
+          ev("viewers", { viewers: num(d.viewerCount ?? d.total ?? d.totalUser) });
+          break;
+        case "WebcastControlMessage":
+          if (num(d.action) === 3) status(account, "offline", "live selesai"); // the close follows
+          break;
+        default:
+      }
+    }
+  });
+
+  ws.addEventListener("error", () => { /* the close event says what happened */ });
+  ws.addEventListener("close", (e) => {
+    clearTimeout(watchdog);
+    if (w.conn !== conn || w.stopped) return;
+    w.conn = null;
+    const code = num(e?.code);
+    const why = hideKey(str(e?.reason, 160), SIGN_KEY);
+    let wait;
+    if (code === CLOSE.NOT_LIVE || code === CLOSE.STREAM_END) {
+      status(account, "offline", code === CLOSE.STREAM_END ? "live selesai" : "");
+      w.offline = (w.offline || 0) + 1;
+      wait = OFFLINE_WAIT[Math.min(w.offline - 1, OFFLINE_WAIT.length - 1)];
+    } else {
+      const hard = code === CLOSE.TOO_MANY || code === CLOSE.BAD_AUTH || code === CLOSE.NO_PERMISSION || code === CLOSE.BAD_OPTIONS;
+      if (hard || !live) {
+        // Euler refused us, or never got us into the room: count it, maybe read directly instead
+        process.stderr.write(`livebridge ${account} euler: tutup ${code} ${why}\n`);
+        const label = hard ? `ditolak, kode ${code}` : `gagal tersambung, kode ${code}`;
+        status(account, "connecting", "");
+        wait = eulerFailed(account, label, hard) ? 2000 : Math.min(120000, 15000 * Math.max(1, eulerFails));
+      } else {
+        // dropped while reading (max lifetime, TikTok closed it, no messages...): connect again,
+        // slower when it keeps dropping right after connecting
+        if (Date.now() - (w.upAt || 0) > 60000) w.tries = 0;
+        w.tries++;
+        status(account, "connecting", "");
+        wait = Math.min(120000, 10000 * w.tries);
+      }
+    }
+    schedule(account, w, wait + Math.floor(Math.random() * 5000));
+  });
 }
 
 function watch(account, user) {
