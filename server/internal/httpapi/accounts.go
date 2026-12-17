@@ -139,11 +139,14 @@ func (a *API) setSession(w http.ResponseWriter, r *http.Request, accountID int64
 	if err := a.store.CreateSession(hash, accountID, expires); err != nil {
 		return err
 	}
+	setSessionCookie(w, r, token, expires)
+	return nil
+}
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", Expires: expires,
 		HttpOnly: true, Secure: isHTTPS(r), SameSite: http.SameSiteLaxMode,
 	})
-	return nil
 }
 
 func (a *API) currentAccount(r *http.Request) (store.Account, bool) {

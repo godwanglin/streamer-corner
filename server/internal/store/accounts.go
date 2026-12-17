@@ -94,6 +94,9 @@ func (s *Store) migrateAccounts() error {
 	if err := s.addColumn("links", "sociabuzz_channel", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := s.migrateWarden(); err != nil {
+		return err
+	}
 	return s.migrateOverlays()
 }
 
@@ -137,7 +140,7 @@ func (s *Store) AccountForLogin(username string) (Account, string, error) {
 	var a Account
 	var hash string
 	var created int64
-	err := s.db.QueryRow(`SELECT id, username, role, created_at, password_hash FROM accounts WHERE username=?`, username).
+	err := s.db.QueryRow(`SELECT id, username, role, created_at, password_hash FROM accounts WHERE username=? AND id NOT IN (SELECT account_id FROM warden_accounts)`, username).
 		Scan(&a.ID, &a.Username, &a.Role, &created, &hash)
 	if err == sql.ErrNoRows {
 		return a, "", ErrNotFound
@@ -159,7 +162,8 @@ func (s *Store) SessionAccount(tokenHash string) (Account, error) {
 	err := s.db.QueryRow(`
 		SELECT a.id, a.username, a.role, a.created_at
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
-		WHERE s.token_hash=? AND s.expires_at>?`, tokenHash, time.Now().UnixMilli()).
+		LEFT JOIN warden_accounts w ON w.account_id=a.id
+ WHERE s.token_hash=? AND s.expires_at>? AND (w.account_id IS NULL OR (w.valid_until>? AND a.role='streamer'))`, tokenHash, time.Now().UnixMilli(), time.Now().Unix()).
 		Scan(&a.ID, &a.Username, &a.Role, &created)
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound
@@ -201,6 +205,9 @@ func (s *Store) SaveAccountLink(accountID int64, l Link) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkManagedLink(tx, accountID, l); err != nil {
+		return err
+	}
 	var owner sql.NullInt64
 	err = tx.QueryRow(`SELECT account_id FROM links WHERE user_id=?`, l.UserID).Scan(&owner)
 	if err == nil && owner.Valid && owner.Int64 != accountID {

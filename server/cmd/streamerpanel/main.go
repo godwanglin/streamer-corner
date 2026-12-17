@@ -37,7 +37,22 @@ func main() {
 	br := bridge.New(st, publisher)
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/", httpapi.New(cfg, st, br).Handler())
+	api := httpapi.New(cfg, st, br)
+	mux.Handle("/api/", api.Handler())
+	if len(cfg.WardenSecret) >= 32 {
+		internal := &http.Server{
+			Addr: httpapi.WardenAddress, Handler: api.WardenHandler(),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
+			WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 14,
+		}
+		go func() {
+			if err := internal.ListenAndServe(); err != nil {
+				log.Fatalf("API internal Warden: %v", err)
+			}
+		}()
+	} else {
+		log.Print("API internal Warden nonaktif. Periksa STREAMER_PANEL_SECRET.")
+	}
 	mux.Handle("/", staticPanel())
 
 	go housekeeping(cfg, st)

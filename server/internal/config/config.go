@@ -29,6 +29,7 @@ type Config struct {
 
 	// Invite code needed to create a panel account; empty closes registration.
 	RegisterCode string
+	WardenSecret string
 	// How long a login stays valid.
 	SessionTTL time.Duration
 
@@ -60,6 +61,7 @@ func Load() Config {
 		GiftTTL:            48 * time.Hour,
 		LongPollHold:       20 * time.Second,
 		RegisterCode:       os.Getenv("REGISTER_CODE"),
+		WardenSecret:       os.Getenv("STREAMER_PANEL_SECRET"),
 		SessionTTL:         30 * 24 * time.Hour,
 		FishAPIKey:         firstEnv("FISH_AUDIO_APIKEY", "FISH_API_KEY"),
 		FishModel:          getenv("FISH_TTS_MODEL", "s2.1-pro"),

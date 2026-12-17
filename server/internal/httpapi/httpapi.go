@@ -39,6 +39,7 @@ type API struct {
 	elevenDownUntil atomic.Int64
 	mux             *http.ServeMux
 
+	wardenSync    sync.Mutex
 	loginLimit    *auth.Limiter // per IP and per username
 	registerLimit *auth.Limiter // per IP
 	testLimit     *auth.Limiter // streamer test gifts, per account
@@ -89,6 +90,7 @@ func (a *API) routes() {
 	a.mux.HandleFunc("POST /api/webhook/saweria", a.saweriaWebhook)
 	a.mux.HandleFunc("POST /api/webhook/sociabuzz/{token}", a.sociabuzzWebhook)
 
+	a.mux.HandleFunc("POST /api/auth/discord", a.discordLogin)
 	a.mux.HandleFunc("POST /api/auth/register", a.register)
 	a.mux.HandleFunc("POST /api/auth/login", a.login)
 	a.mux.HandleFunc("POST /api/auth/logout", a.logout)
@@ -155,6 +157,10 @@ func (a *API) routes() {
 
 func (a *API) withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/warden/") {
+			http.NotFound(w, r)
+			return
+		}
 		limit := int64(1 << 16)
 		switch {
 		case r.URL.Path == "/api/streamer/assets":
