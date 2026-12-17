@@ -101,7 +101,7 @@ func (a *API) wardenTicket(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "Gagal membuat tautan.")
 		return
 	}
-	if err = a.store.WardenTicket(g.Discord, g.Roblox, g.Claim, hash, g.Seconds); err != nil {
+	if err = a.store.WardenTicket(g, hash); err != nil {
 		if a.store.HasStandaloneLink(g.Roblox) {
 			writeErr(w, 409, "Gunakan login biasa.")
 			return
@@ -138,6 +138,9 @@ func (a *API) discordLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 403, "Tautan sudah dipakai atau kedaluwarsa. Minta lagi lewat /panel.")
 		return
+	}
+	if acc.Role == "admin" && expires.After(time.Now().Add(time.Hour)) {
+		expires = time.Now().Add(time.Hour)
 	}
 	setSessionCookie(w, r, token, expires)
 	writeJSON(w, 200, accountJSON(acc))

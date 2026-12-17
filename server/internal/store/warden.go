@@ -12,6 +12,7 @@ import (
 // Only explicit migrations may bind existing accounts. Never adopt an existing
 // login by matching a mutable Roblox username or a public TikTok handle.
 type WardenGrant struct {
+	Guild   string `json:"guild,omitempty"`
 	Seconds int    `json:"seconds,omitempty"`
 	Discord string `json:"discord"`
 	Roblox  int64  `json:"roblox"`
@@ -30,6 +31,17 @@ func (s *Store) migrateWarden() error {
  CREATE TABLE IF NOT EXISTS warden_legacy (
  account_id INTEGER PRIMARY KEY REFERENCES warden_accounts(account_id) ON DELETE CASCADE
  );
+ CREATE TABLE IF NOT EXISTS warden_owner (
+ account_id INTEGER PRIMARY KEY REFERENCES warden_legacy(account_id) ON DELETE CASCADE,
+ discord_id TEXT NOT NULL UNIQUE, guild_id TEXT NOT NULL, roblox_id INTEGER NOT NULL UNIQUE,
+ claim TEXT NOT NULL
+ );
+ CREATE VIEW IF NOT EXISTS warden_verified_owner AS
+ SELECT o.account_id,o.guild_id FROM warden_owner o
+ JOIN accounts a ON a.id=o.account_id AND a.role='admin'
+ JOIN links l ON l.account_id=o.account_id AND l.user_id=o.roblox_id
+ JOIN warden_accounts w ON w.account_id=o.account_id AND w.discord_id=o.discord_id
+ AND w.roblox_id=o.roblox_id AND w.claim=o.claim;
  CREATE TABLE IF NOT EXISTS warden_sessions (
  token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE
  );
@@ -49,26 +61,27 @@ func (s *Store) SyncWarden(grants []WardenGrant) (int, error) {
 	defer tx.Rollback()
 	// Collect existing grants first. Revoke before provisioning new accounts,
 	// so conflicts in a new account cannot retain a previous login.
-	rows, err := tx.Query("SELECT w.account_id,w.discord_id,w.roblox_id,w.claim,w.valid_until,COALESCE(l.username,''),COALESCE(l.tiktok_username,'') FROM warden_accounts w LEFT JOIN links l ON l.account_id=w.account_id AND l.user_id=w.roblox_id WHERE w.valid_until>0")
-	if err != nil {
+	active := map[string]WardenGrant{}
+	if err := filterOwnerGrants(tx, grants, active); err != nil {
 		return 0, err
 	}
-	active := map[string]WardenGrant{}
-	for _, g := range grants {
-		active[g.Discord] = g
+	rows, err := tx.Query("SELECT w.account_id,w.discord_id,w.roblox_id,w.claim,w.valid_until,COALESCE(l.username,''),COALESCE(l.tiktok_username,''), w.account_id IN (SELECT account_id FROM warden_verified_owner) FROM warden_accounts w LEFT JOIN links l ON l.account_id=w.account_id AND l.user_id=w.roblox_id WHERE w.valid_until>0")
+	if err != nil {
+		return 0, err
 	}
 	var disable []int64
 	for rows.Next() {
 		var account, roblox, expires int64
 		var discord, claim, name, tiktok string
-		if err := rows.Scan(&account, &discord, &roblox, &claim, &expires, &name, &tiktok); err != nil {
+		var isOwner bool
+		if err := rows.Scan(&account, &discord, &roblox, &claim, &expires, &name, &tiktok, &isOwner); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		next, ok := active[discord]
 		if !ok || next.Roblox != roblox || next.Claim != claim || expires <= now {
 			disable = append(disable, account)
-		} else if next.Name == name && next.TikTok == tiktok {
+		} else if isOwner || (next.Name == name && next.TikTok == tiktok) {
 			delete(active, discord)
 		} else {
 			disable = append(disable, account)
@@ -159,6 +172,17 @@ func (s *Store) provisionWarden(g WardenGrant, until int64) error {
 		if err = tx.QueryRow("SELECT role FROM accounts WHERE id=?", id).Scan(&owner); err != nil {
 			return err
 		}
+		if owner == "admin" {
+			res, err := tx.Exec(`UPDATE warden_accounts SET valid_until=? WHERE account_id=? AND claim=?
+			 AND account_id IN (SELECT account_id FROM warden_verified_owner WHERE guild_id=?)`, until, id, g.Claim, g.Guild)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n != 1 {
+				return ErrTaken
+			}
+			return tx.Commit()
+		}
 		if owner != "streamer" {
 			return ErrTaken
 		}
@@ -183,7 +207,8 @@ func (s *Store) HasStandaloneLink(roblox int64) bool {
 	return err == nil && exists
 }
 
-func (s *Store) WardenTicket(discord string, roblox int64, claim, hash string, seconds int) error {
+func (s *Store) WardenTicket(g WardenGrant, hash string) error {
+	seconds := g.Seconds
 	if seconds == 0 {
 		seconds = 60
 	}
@@ -193,7 +218,8 @@ func (s *Store) WardenTicket(discord string, roblox int64, claim, hash string, s
 	now := time.Now().Unix()
 	res, err := s.db.Exec(`UPDATE warden_accounts SET login_hash=?,login_until=?
  WHERE discord_id=? AND roblox_id=? AND claim=? AND valid_until>?
- AND account_id IN (SELECT id FROM accounts WHERE role='streamer')`, hash, now+int64(seconds), discord, roblox, claim, now)
+ AND account_id IN (SELECT id FROM accounts WHERE role='streamer'
+ UNION SELECT account_id FROM warden_verified_owner WHERE guild_id=?)`, hash, now+int64(seconds), g.Discord, g.Roblox, g.Claim, now, g.Guild)
 	if err != nil {
 		return err
 	}
@@ -214,9 +240,12 @@ func (s *Store) RedeemWarden(hash, session string, expires time.Time) (Account, 
 	var a Account
 	var created int64
 	err = tx.QueryRow(`SELECT a.id,a.username,a.role,a.created_at FROM accounts a JOIN warden_accounts w ON w.account_id=a.id
- WHERE w.login_hash=? AND w.login_until>? AND w.valid_until>? AND a.role='streamer'`, hash, now, now).Scan(&a.ID, &a.Username, &a.Role, &created)
+ WHERE w.login_hash=? AND w.login_until>? AND w.valid_until>? AND (a.role='streamer' OR a.id IN (SELECT account_id FROM warden_verified_owner))`, hash, now, now).Scan(&a.ID, &a.Username, &a.Role, &created)
 	if err != nil {
 		return Account{}, err
+	}
+	if a.Role == "admin" && expires.After(time.Now().Add(time.Hour)) {
+		expires = time.Now().Add(time.Hour)
 	}
 	a.CreatedAt = time.UnixMilli(created)
 	res, err := tx.Exec("UPDATE warden_accounts SET login_hash=NULL,login_until=0 WHERE login_hash=?", hash)

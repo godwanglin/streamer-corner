@@ -163,7 +163,7 @@ func (s *Store) SessionAccount(tokenHash string) (Account, error) {
 		SELECT a.id, a.username, a.role, a.created_at
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
 		LEFT JOIN warden_accounts w ON w.account_id=a.id
- WHERE s.token_hash=? AND s.expires_at>? AND (w.account_id IS NULL OR (a.id IN (SELECT account_id FROM warden_legacy) AND s.token_hash NOT IN (SELECT token_hash FROM warden_sessions)) OR (w.valid_until>? AND a.role='streamer'))`, tokenHash, time.Now().UnixMilli(), time.Now().Unix()).
+ WHERE s.token_hash=? AND s.expires_at>? AND (w.account_id IS NULL OR (a.id IN (SELECT account_id FROM warden_legacy) AND s.token_hash NOT IN (SELECT token_hash FROM warden_sessions)) OR (w.valid_until>? AND (a.role='streamer' OR a.id IN (SELECT account_id FROM warden_verified_owner))))`, tokenHash, time.Now().UnixMilli(), time.Now().Unix()).
 		Scan(&a.ID, &a.Username, &a.Role, &created)
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound

@@ -45,7 +45,7 @@ func TestLegacyPasswordAndDiscordSessions(t *testing.T) {
 	if err = s.CreateSession("password-session", a.ID, until); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.WardenTicket(g.Discord, 21, g.Claim, "ticket", 60); err != nil {
+	if err = s.WardenTicket(g, "ticket"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.RedeemWarden("ticket", "discord-session", until); err != nil {

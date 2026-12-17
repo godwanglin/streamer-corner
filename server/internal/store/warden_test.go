@@ -30,17 +30,19 @@ func TestWardenExpiryAndIsolation(t *testing.T) {
 	sync()
 	issue := func() {
 		t.Helper()
-		if err := s.WardenTicket(g.Discord, g.Roblox, g.Claim, "ticket", 60); err != nil {
+		if err := s.WardenTicket(g, "ticket"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, duration := range []int{29, 301} {
-		if s.WardenTicket(g.Discord, g.Roblox, g.Claim, "ticket", duration) == nil {
+		g.Seconds = duration
+		if s.WardenTicket(g, "ticket") == nil {
 			t.Fatal("accepted invalid TTL")
 		}
 	}
 	before := time.Now().Unix()
-	if err := s.WardenTicket(g.Discord, g.Roblox, g.Claim, "ticket", 90); err != nil {
+	g.Seconds = 90
+	if err := s.WardenTicket(g, "ticket"); err != nil {
 		t.Fatal(err)
 	}
 	var until int64
