@@ -9,7 +9,7 @@ import (
 	"bloxvacuum-streamerpanel/internal/auth"
 )
 
-// Only accounts created through Warden have a binding. Never adopt an existing
+// Only explicit migrations may bind existing accounts. Never adopt an existing
 // login by matching a mutable Roblox username or a public TikTok handle.
 type WardenGrant struct {
 	Seconds int    `json:"seconds,omitempty"`
@@ -26,7 +26,15 @@ func (s *Store) migrateWarden() error {
  discord_id TEXT NOT NULL UNIQUE, roblox_id INTEGER NOT NULL UNIQUE,
  claim TEXT NOT NULL, valid_until INTEGER NOT NULL,
  login_hash TEXT UNIQUE, login_until INTEGER NOT NULL DEFAULT 0
- )`)
+ );
+ CREATE TABLE IF NOT EXISTS warden_legacy (
+ account_id INTEGER PRIMARY KEY REFERENCES warden_accounts(account_id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS warden_sessions (
+ token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE
+ );
+ CREATE TRIGGER IF NOT EXISTS clear_warden_session AFTER DELETE ON sessions
+ BEGIN DELETE FROM warden_sessions WHERE token_hash=OLD.token_hash; END; `)
 	return err
 }
 
@@ -76,7 +84,7 @@ func (s *Store) SyncWarden(grants []WardenGrant) (int, error) {
 		if _, err = tx.Exec("UPDATE warden_accounts SET valid_until=0,login_hash=NULL,login_until=0 WHERE account_id=?", id); err != nil {
 			return 0, err
 		}
-		if _, err = tx.Exec("DELETE FROM sessions WHERE account_id=?", id); err != nil {
+		if _, err = tx.Exec("DELETE FROM sessions WHERE account_id=? AND (account_id NOT IN (SELECT account_id FROM warden_legacy) OR token_hash IN (SELECT token_hash FROM warden_sessions))", id); err != nil {
 			return 0, err
 		}
 	}
@@ -168,6 +176,13 @@ func (s *Store) provisionWarden(g WardenGrant, until int64) error {
 	return tx.Commit()
 }
 
+// A matching standalone login is never a reason to issue a ticket.
+func (s *Store) HasStandaloneLink(roblox int64) bool {
+	var exists bool
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM links WHERE user_id=? AND account_id NOT IN (SELECT account_id FROM warden_accounts))", roblox).Scan(&exists)
+	return err == nil && exists
+}
+
 func (s *Store) WardenTicket(discord string, roblox int64, claim, hash string, seconds int) error {
 	if seconds == 0 {
 		seconds = 60
@@ -212,6 +227,9 @@ func (s *Store) RedeemWarden(hash, session string, expires time.Time) (Account, 
 		return Account{}, ErrNotFound
 	}
 	if _, err = tx.Exec("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES(?,?,?)", session, a.ID, expires.UnixMilli()); err != nil {
+		return Account{}, err
+	}
+	if _, err = tx.Exec("INSERT INTO warden_sessions(token_hash) VALUES(?)", session); err != nil {
 		return Account{}, err
 	}
 	return a, tx.Commit()

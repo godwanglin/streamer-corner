@@ -140,7 +140,7 @@ func (s *Store) AccountForLogin(username string) (Account, string, error) {
 	var a Account
 	var hash string
 	var created int64
-	err := s.db.QueryRow(`SELECT id, username, role, created_at, password_hash FROM accounts WHERE username=? AND id NOT IN (SELECT account_id FROM warden_accounts)`, username).
+	err := s.db.QueryRow(`SELECT id, username, role, created_at, password_hash FROM accounts WHERE username=? AND id NOT IN (SELECT account_id FROM warden_accounts EXCEPT SELECT account_id FROM warden_legacy)`, username).
 		Scan(&a.ID, &a.Username, &a.Role, &created, &hash)
 	if err == sql.ErrNoRows {
 		return a, "", ErrNotFound
@@ -163,7 +163,7 @@ func (s *Store) SessionAccount(tokenHash string) (Account, error) {
 		SELECT a.id, a.username, a.role, a.created_at
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
 		LEFT JOIN warden_accounts w ON w.account_id=a.id
- WHERE s.token_hash=? AND s.expires_at>? AND (w.account_id IS NULL OR (w.valid_until>? AND a.role='streamer'))`, tokenHash, time.Now().UnixMilli(), time.Now().Unix()).
+ WHERE s.token_hash=? AND s.expires_at>? AND (w.account_id IS NULL OR (a.id IN (SELECT account_id FROM warden_legacy) AND s.token_hash NOT IN (SELECT token_hash FROM warden_sessions)) OR (w.valid_until>? AND a.role='streamer'))`, tokenHash, time.Now().UnixMilli(), time.Now().Unix()).
 		Scan(&a.ID, &a.Username, &a.Role, &created)
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound

@@ -102,6 +102,10 @@ func (a *API) wardenTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err = a.store.WardenTicket(g.Discord, g.Roblox, g.Claim, hash, g.Seconds); err != nil {
+		if a.store.HasStandaloneLink(g.Roblox) {
+			writeErr(w, 409, "Gunakan login biasa.")
+			return
+		}
 		writeErr(w, 403, "Akun panel belum aktif.")
 		return
 	}
