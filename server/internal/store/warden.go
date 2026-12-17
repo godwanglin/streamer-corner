@@ -12,13 +12,14 @@ import (
 // Only explicit migrations may bind existing accounts. Never adopt an existing
 // login by matching a mutable Roblox username or a public TikTok handle.
 type WardenGrant struct {
-	Guild   string `json:"guild,omitempty"`
-	Seconds int    `json:"seconds,omitempty"`
-	Discord string `json:"discord"`
-	Roblox  int64  `json:"roblox"`
-	Name    string `json:"name"`
-	TikTok  string `json:"tiktok"`
-	Claim   string `json:"claim"`
+	Approved bool   `json:"approved,omitempty"`
+	Guild    string `json:"guild,omitempty"`
+	Seconds  int    `json:"seconds,omitempty"`
+	Discord  string `json:"discord"`
+	Roblox   int64  `json:"roblox"`
+	Name     string `json:"name"`
+	TikTok   string `json:"tiktok"`
+	Claim    string `json:"claim"`
 }
 
 func (s *Store) migrateWarden() error {
@@ -173,6 +174,21 @@ func (s *Store) provisionWarden(g WardenGrant, until int64) error {
 			return err
 		}
 		if owner == "admin" {
+			// The previous lease was revoked by SyncWarden. Rotate both claim
+			// references atomically, never the pinned owner or account IDs.
+			if g.Approved && g.Claim != "" {
+				res, err := tx.Exec(`UPDATE warden_owner SET claim=? WHERE account_id=? AND discord_id=? AND roblox_id=? AND guild_id=?
+				 AND account_id IN (SELECT account_id FROM warden_verified_owner)`, g.Claim, id, g.Discord, g.Roblox, g.Guild)
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n != 1 {
+					return ErrTaken
+				}
+				if _, err = tx.Exec("UPDATE warden_accounts SET claim=?,login_hash=NULL,login_until=0 WHERE account_id=?", g.Claim, id); err != nil {
+					return err
+				}
+			}
 			res, err := tx.Exec(`UPDATE warden_accounts SET valid_until=? WHERE account_id=? AND claim=?
 			 AND account_id IN (SELECT account_id FROM warden_verified_owner WHERE guild_id=?)`, until, id, g.Claim, g.Guild)
 			if err != nil {

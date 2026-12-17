@@ -86,6 +86,30 @@ func TestOwnerRequiresPinnedIdentityAndCurrentLease(t *testing.T) {
 	if err = s.WardenTicket(g, "pending"); err != nil {
 		t.Fatal(err)
 	}
+	sync(changed)
+	if s.WardenTicket(changed, "manual") == nil {
+		t.Fatal("manual record rotated owner approval")
+	}
+	changed.Approved = true
+	sync(changed)
+	if s.WardenTicket(g, "stale") == nil {
+		t.Fatal("stale approval survived")
+	}
+	if err = s.WardenTicket(changed, "new"); err != nil {
+		t.Fatal("renewed approval", err)
+	}
+	if _, err = s.RedeemWarden("new", "renewed", expiry); err != nil {
+		t.Fatal(err)
+	}
+	wrong.Approved = true
+	sync(wrong)
+	if _, err = s.SessionAccount("renewed"); err == nil {
+		t.Fatal("wrong guild retained access")
+	}
+	sync(changed)
+	if err = s.WardenTicket(changed, "pending"); err != nil {
+		t.Fatal(err)
+	}
 	exec("DELETE FROM warden_owner")
 	if _, err = s.RedeemWarden("pending", "removed", expiry); err == nil {
 		t.Fatal("revoked binding accepted")

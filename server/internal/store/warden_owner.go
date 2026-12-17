@@ -23,7 +23,7 @@ func filterOwnerGrants(tx *sql.Tx, grants []WardenGrant, active map[string]Warde
 			return err
 		}
 		g := active[discord]
-		if guild == "" || g.Guild != guild || g.Roblox != roblox || g.Claim != claim {
+		if guild == "" || g.Guild != guild || g.Roblox != roblox || (g.Claim != claim && !g.Approved) {
 			delete(active, discord)
 		}
 	}
